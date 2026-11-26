@@ -1,2 +1,89 @@
-# scenemachine-sdk
-Open source JavaScript and Arduino code for integrating with the SceneMachine effects platform.
+# Scene Machine SDK
+
+**Make a room come alive.** Lights that flicker like candles, lamps that change on cue, a lock that clicks open when the players solve the puzzle, all reacting together, the moment you press a button.
+
+Scene Machine is an open platform for running special effects: in an escape room, around a Jubensha table, in a haunted house, or for your home RPG table.
+
+This project is by [Rabbit Hole Recreation Services](https://rabbithole.rs). For many years, our scrappy team of mad scientists has built award winning escape rooms and the USA's first dedicated Jubensha studio. Our games are narrative and immersive, and part of how we do that is with sounds, lights, and music. This repo shares some of the tricks we've learned.
+
+> **Early days.** We're writing the designs first, in the open, and the code comes next. Everything here describes how it will work; see the [roadmap](ROADMAP.md) for what's built so far.
+
+## How it works
+
+You need three things:
+
+```
+   your phone, laptop or Chromebook          (just a web browser)
+              │
+              │  a USB cable
+              ▼
+   the hub: a small, affordable board        (open source, plugged in near the room)
+              │
+              │  radio, Wi-Fi, or a plain wire
+              ▼
+   your devices: LED strips, candles, bulbs, fog, locks, sound
+```
+
+1. **Open your browser.** Using a laptop, Chromebook, or Android phone, go to https://scenemachine.app (or build your own site using this SDK.)
+2. **Plug in your USB hub.** You can buy one from us, or build your own from the open Arduino designs. Any ESP32 board should work, needing just a few dollars in parts.
+3. **Pair your devices.** Connect to our own open-source LED strips, candles and props, or use devices you may already own from other brands like Kauf, Govee, and Sonos. 
+
+After that, you tell the room what to look like ("strips: flames; table: deep red; fog: on"), and the hub makes it happen. 
+
+## Works with
+
+The aim is to work with as many devices and platforms as we can. Each is a small add-on, called a plugin, that teaches the hub how to talk to a new family of devices.
+
+| Devices | Status |
+|---|---|
+| Scene Machine devices (LED strips, candles, props, built from this repository) | Planned |
+| KAUF smart bulbs | Planned |
+| Govee lights (over your home network, no cloud) | Planned |
+| Philips Hue | Planned |
+| Sonos speakers | Planned |
+| Zigbee lights and switches (IKEA, Hue and others), straight from the hub | Planned |
+| Matter devices | Later |
+| Home Assistant, as a bridge to hundreds more brands | We'd like to |
+
+Don't see yours? Plugins are short, and anyone can write one. See [Writing a plugin](js/README.md#writing-a-plugin).
+
+## What's open
+
+Everything you need to build your own setup:
+
+- **The JavaScript SDK,** for web pages that run a room.
+- **The Arduino library,** for building devices and the hub on cheap ESP32 boards.
+- **The wire format,** the simple text messages every device understands, so anything that can read a line of text can join in, even a tiny Arduino on a wire.
+- **The hub's firmware.**
+
+All of it under the [MIT license](LICENSE), © Rabbit Hole Recreation Services, Limited: use it, change it, sell things built with it.
+
+## Who it's for
+
+- **Room builders** (escape rooms, Jubensha shops, haunts, immersive theater) who want effects that just work, without a control booth.
+- **Makers and hobbyists** who want to build their own lights and props, or build the world's coolest TTRPG environment.
+- **Developers** who want to drive real-world effects from a web page.
+- **Hardware makers** who want their own devices to join a Scene Machine room.
+
+## Alternatives
+
+Scene Machine isn't the only way to bring a room to life, and some of these are excellent at what they do. Here's a quick, honest guide. (If you've had success with a cool platform, we'd love to hear about it.)
+
+| Project | What it's great at | Why you might pick Scene Machine instead (or as well) |
+|---|---|---|
+| **Escape room game software** ([Escape Room Master](https://escaperoommaster.com/), Houdini, Cluemaster, MORTY) | Running the game itself: timers, hint screens, game-master dashboards, and in some cases puzzle automation. Mostly paid subscriptions. | We focus on the effects: lights, sound and props reacting around the room. Free and open source, and it can run alongside your game software. |
+| **Puzzle controllers** (e.g. FrightProps' [EscapeKeeper](https://www.frightprops.com/escapekeeper.html)) | Ready-made boxes that drive maglocks, solenoids and sensors, wired to one place. | Our devices are small, cheap and wireless, spread around the room, and driven from a browser. |
+| **[Home Assistant](https://www.home-assistant.io/) with [ESPHome](https://esphome.io/) and [Node-RED](https://nodered.org/)** ([Node-REDscape](https://github.com/umar14/node-redscape) adapts it for escape rooms) | Huge device support and powerful automations, all open source. The best choice for a smart home. | It needs a small server running and a reliable Wi-Fi network. Scene Machine needs neither: our devices talk to the hub by radio, so it works in a venue whose Wi-Fi you don't control. We'd like to connect to Home Assistant too. |
+| **[WLED](https://github.com/wled/WLED)** | Superb open-source firmware for LED strips on ESP32 boards, with a phone app and over a hundred effects. | WLED is about LED strips; Scene Machine is about the whole room (strips, bulbs, fog, locks and sound) changing together on a cue. A WLED plugin would be a natural one to write. |
+| **[xLights](https://xlights.org/) and [Falcon Player](https://falconchristmas.github.io/)** | Holiday-style pixel light shows, sequenced to music on a timeline, played back from a Raspberry Pi. | Those shows are planned in advance and play from start to finish. A game is live: effects follow what the players do, from moment to moment. |
+| **[QLab](https://qlab.app/)** | Theater show control on a Mac: cue lists for sound, video and lighting, with MIDI, OSC and DMX. | It runs on a Mac and expects theater gear. Scene Machine runs in a browser on almost anything, with inexpensive wireless devices. |
+
+## For developers
+
+- [The JavaScript SDK](js/README.md): connect to a hub, add devices to a room, set their state.
+- [The Arduino SDK](arduino/README.md): what a device does, and the library to build one.
+- [The wire format](docs/WIREFORMAT.md): the messages devices receive.
+- [The hub](docs/HUB.md): its firmware and how the browser talks to it.
+- [Architecture](docs/ARCHITECTURE.md): the decisions behind it all, and why.
+- [Examples](examples/README.md): small web pages that show each piece working.
+- [Contributing](CONTRIBUTING.md) and the [roadmap](ROADMAP.md).
