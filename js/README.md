@@ -26,7 +26,7 @@ The source is the product: the files in this folder are exactly what the browser
 
 **TypeScript:** every release includes `.d.ts` type files, generated from the JSDoc. Plain JavaScript in an editor like VS Code gets the same autocomplete from the JSDoc.
 
-`index.mjs` exports `SceneMachine` and the optional plugins (`GoveeLanPlugin`, `KaufPlugin`).
+`index.mjs` exports `SceneMachine`, the optional plugins (`GoveeLanPlugin`, `KaufPlugin`), and `colors`, a starter set of named colors.
 
 ## How it fits together
 
@@ -91,9 +91,13 @@ The **hub** is the board on USB. It reaches **devices** by ESP-NOW radio (ours),
 
 Every device has a **record**: who it is (`id`, `plugin`), what you call it (`name`, `type`, `tags`), and what it reported (firmware, signal). See [The device record](#the-device-record).
 
+**A device keeps its own name, type and tags.** `addDevice()` stores them on the device itself, in flash, along with its hub's id. Every state then goes out as one broadcast addressed by name, type or tags, and each device decides for itself whether it's meant: a strip tagged `odd` acts on "strips tagged odd" and ignores the rest. So there are two copies: your saved list, the record of the room, and each device's own, which does the filtering.
+
+The SDK keeps them in step. Whenever a device reports in, the SDK compares what it holds with the saved record. If they differ (the device was reset or reflashed and forgot, or was renamed while it was off), the SDK sends it the saved name, type and tags again, and fires `device-changed`. The saved list always wins, so a page never has to fix a device by hand.
+
 ### State, not commands
 
-You never tell a device to *do* something. You tell it what it should *be*, as a plain object of props:
+You never tell a device to *do* something. You tell it what it should *be*, as a plain object of keys and values:
 
 ```js
 { effect: 'flame', color: '#ff3300', speed: 0.6, fade: 200 }   // an LED strip
@@ -101,12 +105,30 @@ You never tell a device to *do* something. You tell it what it should *be*, as a
 { on: true }                                                   // a fog machine
 { locked: false }                                              // a maglock
 { blink: true }                                                // "here I am"
+{ color: '2700K', brightness: 0.5 }                            // warm white, half bright
 ```
 
 - **A state replaces the device's whole state.** Anything you don't name goes back to the device's own default. `{ effect: 'solid', color: '#ff0000' }` after a flame is a red solid at default speed and brightness, not a red flame.
 - **`fade` belongs to the change**, not the state: how long the device takes to get there, done on the device so it's smooth. It isn't remembered or re-applied.
 - **Devices do their best.** A strip runs a flame; a bulb flickers; a custom build does whatever suits it ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 8).
 - **Defaults and animations are yours.** The room's resting look ("under-table red, over-lights flames") and any animation that leaves it and comes back live in your page, as a series of `set()` calls with fades. See [A spooky flash](#walk-through-a-spooky-flash).
+
+### Colors and whites
+
+A `color` is either `'#rrggbb'` or a white given by its temperature, like `'2700K'` (warm) or `'6500K'` (daylight). `brightness`, from 0 to 1, is separate. You describe the light you want; each device turns it into its own LEDs, whether it has red, green and blue only, an extra white LED, or warm and cool whites ([WIREFORMAT.md, "Color and white"](../docs/WIREFORMAT.md#color-and-white)). So the same page works in rooms with different hardware.
+
+`colors` is a small set of named colors, as plain objects you can spread into a call and extend with your own:
+
+```js
+import { SceneMachine, colors } from './js/index.mjs';
+
+sm.set({ type: 'bulb' }, { ...colors.warmDim });                    // { color: '2700K', brightness: 0.06 }
+sm.set({ type: 'strip' }, { ...colors.blood, effect: 'throb' });
+
+const myColors = { ...colors, vaultGreen: { color: '#00ff66', brightness: 0.8 } };
+```
+
+Names stay in JavaScript; only the values go on the wire, so devices never need to know a name.
 
 ### Filters
 
@@ -127,10 +149,29 @@ A filter is just an object, and each field narrows it; so does each extra tag. F
 
 Same arguments, one difference: whether you wait to hear back.
 
-- **`set(filter, props)`** is fire and forget. It goes out at once (as a broadcast, sent ×5 for our devices). You don't await it. It's for anything with an ongoing look: lights, effects, the fog machine.
-- **`await setConfirmed(filter, props)`** asks each matching device directly for a "got it", retrying, and resolves when all have answered. If any never does, it rejects with an error listing them (`err.missing`). It's for things that must happen: a lock, a one-shot prop. It costs more radio traffic, so don't use it for every light.
+- **`set(filter, values)`** is fire and forget. It goes out at once (as a broadcast, sent ×5 for our devices). You don't await it. It's for anything with an ongoing look: lights, effects, the fog machine.
+- **`await setConfirmed(filter, values)`** asks each matching device directly for a "got it", retrying, and resolves when all have answered. If any never does, it rejects with an error listing them (`err.missing`). It's for things that must happen: a lock, a one-shot prop. It costs more radio traffic, so don't use it for every light.
 
 Both are remembered and refreshed, below.
+
+### Devices talk back
+
+Props don't only listen. A keypad is solved, a button is pressed, a drawer is opened. There are two kinds of signal back, for two different needs:
+
+- **Events: something happened, once.** `solved`, `pressed`, `card-scanned`. Each arrives at your page **exactly once**: the device keeps resending it until the hub acknowledges it, and the SDK drops any duplicates. Listen with `sm.on('device-event', …)`.
+- **Reports: how something is right now.** A drawer is open, a card is on the reader, the battery is at 40%. The device sends them when they change and again in its regular status message, so the latest value always gets through even if one message is lost. They appear on the device record as `reported`, and fire `device-changed`.
+
+```js
+sm.on('device-event', ({ device, event, values }) => {
+  if (device.name === 'vault-keypad' && event === 'solved') openVault();
+});
+
+sm.on('device-changed', ({ device, changes }) => {
+  if (changes.reported) drawerIcon.dataset.open = device.reported.drawer === 'open';
+});
+```
+
+Use an event when your game must react to a moment, and a report when it needs to know a state, for example to tell the operator a drawer was left open before the next group comes in.
 
 ### Why lost packets don't matter
 
@@ -160,15 +201,16 @@ new SceneMachine({
 | Method | Returns | What it does |
 |---|---|---|
 | `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webusb'`, `'webserial'`, or `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop, Chromebook or Android" before anyone clicks. |
-| `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to Scene Machine boards) and opens the hub, over whichever of WebUSB and WebSerial suits this browser and hub. Must be called from a click. Rejects if the user cancels, or with `err.code = 'no-usb'` if the browser has neither. |
+| `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to ESP32 boards that can be hubs) and opens the hub, over whichever of WebUSB and WebSerial suits this browser and hub. Must be called from a click. Rejects if the user cancels, or with `err.code = 'no-usb'` if the browser has neither. |
 | `disconnect()` | `Promise<void>` | Closes the hub; stops reconnecting until `connect()` again. |
 | `connected` | `boolean` | Whether a hub is open. |
-| `hub` | `object \| null` | The hub's own report: `{ kind, board, firmware, channel, via }`, where `via` says which USB API is in use. |
+| `hub` | `object \| null` | The hub's own report: `{ kind, board, usb, firmware, channel, name, room, url, via }`. `usb` is how the board connects (`otg`, `jtag` or `bridge`), which decides what it can do ([HUB.md](../docs/HUB.md#hub-boards)); `via` says which USB API is in use. |
+| `setHubIdentity({ name, room, url })` | `Promise<object>` | Names the hub after its room: its room id on every hub, and on S2 and S3 hubs its USB name and plug-in landing page too. The hub restarts its USB and the SDK reconnects; resolves with the new `hub` (on other hubs, with `name` and `url` reported as unsupported). Rejects with `err.code = 'too-long'` for a name over 60 or a URL over 200 characters. |
 | `loadDevices(records)` | `void` | Replaces the device list with saved records (no event). |
 | `devices` | `object[]` | A copy of every device record, live fields included. |
 | `device(name)` | `object \| undefined` | One record by name. |
-| `set(filter, props)` | `void` | Sends a state, remembers it, refreshes it. Throws if a line would be too long. |
-| `setConfirmed(filter, props, { timeoutMs })` | `Promise<{ confirmed }>` | As `set`, then waits for every device's "got it". Rejects with `err.missing`. |
+| `set(filter, values)` | `void` | Sends a state, remembers it, refreshes it. Throws if a line would be too long. |
+| `setConfirmed(filter, values, { timeoutMs })` | `Promise<{ confirmed }>` | As `set`, then waits for every device's "got it". Rejects with `err.missing`. |
 | `discover({ timeoutMs })` | `Promise<object[]>` | Asks every plugin for devices that aren't in the room yet. |
 | `identify(deviceOrFound)` | `Promise<void>` | Makes one device blink, named or not. |
 | `addDevice(found, { name, type, tags })` | `Promise<object>` | Pairs a discovered device to this hub, stores its name and tags on it, adds it to the list. Fires `devices-changed`. |
@@ -183,9 +225,10 @@ new SceneMachine({
 
 | Event | Payload | When |
 |---|---|---|
-| `hub-changed` | `{ connected, hub }` | The hub connects, reconnects or goes away, or its report changes. |
-| `device-changed` | `{ device, changes }` | One device's live fields change: online, offline, signal, firmware. For updating the screen; nothing to save. |
+| `hub-changed` | `{ connected, hub }` | The hub connects, reconnects or goes away, or its report changes (including after `setHubIdentity()`). |
+| `device-changed` | `{ device, changes }` | One device's live fields change: online, offline, signal, firmware, or what it `reported`. For updating the screen; nothing to save. |
 | `devices-changed` | `{ list }` | The room's device list changed: a device added, removed, renamed or retagged. Save `list`. |
+| `device-event` | `{ device, event, values }` | A device signalled that something happened (`solved`, `pressed`). Exactly once per happening. |
 | `error` | `{ error, context }` | Something failed in the background (a refresh, a status poll) with nothing to reject. |
 
 ### The device record
@@ -203,12 +246,46 @@ new SceneMachine({
   // live (reported, never saved)
   kind: 'candle', board: 'xiao-c6', firmware: '1.4.0',
   online: true, rssi: -71, lastSeen: 1764170000000,
+  reported: { drawer: 'open', battery: 40 },   // the device's latest report
 }
 ```
 
 Names and tags may use letters, digits, `.`, `_` and `-` ([WIREFORMAT.md](../docs/WIREFORMAT.md)); `addDevice()` and `updateDevice()` refuse anything else.
 
 ## Walk-through: setting up a room
+
+### The hub's identity
+
+The first step of setup: plug in the hub and name it after the room. On an S3 hub it then shows up as "Scene Machine - Choshu North" in the browser's chooser, and plugging it in brings up a notification that opens the room's page. Every hub, whatever its board, remembers its room ([HUB.md](../docs/HUB.md#the-hubs-identity)).
+
+```js
+/** "Use this hub for this room" button. */
+async function claimHub (room) {
+  if (!sm.connected) await sm.connect();
+  if (sm.hub.room && sm.hub.room !== room.id) {
+    // ask first: "This hub belongs to another room. Move it here?"
+  }
+  await sm.setHubIdentity({
+    name: `Scene Machine - ${room.name}`,
+    room: room.id,
+    url: `https://scenemachine.app/r/${room.id}`,
+  });
+  if (sm.hub.usb !== 'otg') {
+    // "This hub can't show the room's name in the browser, but it knows its room."
+  }
+}
+
+/** On every connect: is this the right hub? */
+sm.on('hub-changed', ({ connected, hub }) => {
+  if (connected && hub.room && hub.room !== currentRoom.id) {
+    // warn: "This is the hub for another room." Send nothing until the operator decides.
+  }
+});
+```
+
+The SDK doesn't refuse a hub from another room by itself: a page might be moving a hub on purpose. It reports `hub.room`, and the page decides.
+
+### Adding devices
 
 A room setup page is UI over four calls. Here is all of its device logic; the UI is comments. `store` stands for wherever your app keeps data.
 
@@ -257,7 +334,7 @@ const ROOM_DEFAULT = [
 
 /** Returns the room to its resting look. */
 function showDefault (fade = 1500) {
-  for (const [filter, props] of ROOM_DEFAULT) sm.set(filter, { ...props, fade });
+  for (const [filter, values] of ROOM_DEFAULT) sm.set(filter, { ...values, fade });
 }
 
 /** A white flash, a slow purple dim, then back to normal. */
@@ -289,6 +366,21 @@ async function openVault () {
 ```
 
 The lock stays `{ locked: false }` in the refresh until something sets it again, so a lock that resets relocks only if your page tells it to.
+
+## Walk-through: a puzzle that opens a door
+
+The keypad tells the page it was solved; the page decides what happens.
+
+```js
+sm.on('device-event', async ({ device, event }) => {
+  if (device.name !== 'vault-keypad' || event !== 'solved') return;
+  sm.set({ name: 'vault-keypad' }, { effect: 'solid', color: '#00ff00', fade: 300 });
+  await openVault();                   // the lock walk-through above
+  spookyFlash();                       // and a little celebration
+});
+```
+
+The keypad's firmware only says "solved". Which door opens, and what the room does about it, belongs to your page, so the same keypad can open a different door in the next game.
 
 ## Firmware updates
 
@@ -340,12 +432,14 @@ class MyPlugin {
   async discover (hub, { timeoutMs }) {}
 
   /** Sends one state to some devices. With confirm, resolves { confirmed: [ids] }. */
-  async apply (hub, devices, props, { seq, filter, fade, confirm }) {}
+  async apply (hub, devices, values, { seq, filter, fade, confirm }) {}
 
   /** -> { online, rssi, firmware, ... } for one device; the SDK polls it every statusMs. */
   async status (hub, device) {}
 
   // Optional:
+  /** Called once when the hub connects: pass device signals up. */
+  listen (hub, { event, report }) {}   // event(deviceId, name, values); report(deviceId, values)
   async identify (hub, deviceOrFound) {}                    // blink
   async pair (hub, found, { name, type, tags }) {}          // store name/tags/hub on the device
   async unpair (hub, device) {}
@@ -385,8 +479,8 @@ export class GoveeLanPlugin {
     });
   }
 
-  async apply (hub, devices, props) {
-    const msgs = toGovee(props);   // [{ cmd: 'turn', data: { value: 1 } }, { cmd: 'colorwc', ... }]
+  async apply (hub, devices, values) {
+    const msgs = toGovee(values);   // [{ cmd: 'turn', data: { value: 1 } }, { cmd: 'colorwc', ... }]
     for (const d of devices)
       for (const msg of msgs) await hub.udp.send(d.data.ip, 4003, JSON.stringify({ msg }));
     return { confirmed: [] };      // Govee doesn't answer; setConfirmed can't be used with it
@@ -400,15 +494,21 @@ export class GoveeLanPlugin {
 }
 
 /** Our state, in Govee's terms: no effects, so a flame is a warm color. */
-function toGovee ({ effect = 'off', color = '#000000', brightness = 1 }) {
-  if (effect === 'off') return [{ cmd: 'turn', data: { value: 0 } }];
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+function toGovee ({ effect, color, brightness = 1 }) {
+  if (effect === 'off' || !color) return [{ cmd: 'turn', data: { value: 0 } }];   // no color: the default, off
+  const white = /^(\d+)K$/i.exec(color);           // '2700K' -> the bulb's white mode
+  const colorwc = white
+    ? { color: { r: 0, g: 0, b: 0 }, colorTemInKelvin: Math.min(9000, Math.max(2000, +white[1])) }
+    : { color: rgb(color), colorTemInKelvin: 0 };
   return [
     { cmd: 'turn', data: { value: 1 } },
     { cmd: 'brightness', data: { value: Math.round(brightness * 100) } },
-    { cmd: 'colorwc', data: { color: { r, g, b }, colorTemInKelvin: 0 } },
+    { cmd: 'colorwc', data: colorwc },
   ];
 }
+
+/** '#ff8800' -> { r: 255, g: 136, b: 0 } */
+const rgb = hex => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16) });
 ```
 
 (A flickering Govee flame would be the SDK streaming colors through `hub.udp` about 20 times a second: a later version.)
@@ -418,20 +518,22 @@ function toGovee ({ effect = 'off', color = '#000000', brightness = 1 }) {
 `SceneMachinePlugin` drives our own devices over ESP-NOW (and serial):
 
 - `discover`: broadcasts `who` and collects replies for `timeoutMs`.
-- `apply`: one broadcast line with the filter in it (`to=tag:odd`, made by `toWire()`; see [WIREFORMAT.md](../docs/WIREFORMAT.md)), so one packet reaches every match. With `confirm`, one unicast per device with `ack=1`, retried until it answers or time runs out.
+- `apply`: one broadcast line with the filter in it (`toTags=odd`, made by `toWire()`; see [WIREFORMAT.md](../docs/WIREFORMAT.md)), so one packet reaches every match. With `confirm`, one unicast per device with `ack=1`, retried until it answers or time runs out.
 - `pair` / `unpair` / `identify`: lines to one device's MAC.
 - `update`: the image in acked ESP-NOW chunks.
+- `listen`: turns `evt=` and `rep=` lines from our devices into events and reports, answers each event with `got=`, and drops duplicates ([WIREFORMAT.md, "Lines from devices"](../docs/WIREFORMAT.md#lines-from-devices)).
 
 ## Files
 
 ```
 js/
   README.md                 this guide
-  index.mjs                 the one entry point: SceneMachine and the optional plugins
+  index.mjs                 the one entry point: SceneMachine, the optional plugins, colors
+  colors.mjs                a starter set of named colors (plain objects)
   SceneMachine.mjs          the one public class
   Emitter.mjs               on() / off()
   plugins/
-    SceneMachinePlugin.mjs  our devices, always loaded by SceneMachine.mjs: the worked example
+    SceneMachinePlugin.mjs  our devices, always loaded by SceneMachine.mjs
     KaufPlugin.mjs
     GoveeLanPlugin.mjs
   internal/

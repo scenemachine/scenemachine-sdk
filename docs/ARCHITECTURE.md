@@ -15,14 +15,14 @@ Someone sets up a room, adds its devices, and keeps them up to date from a web p
 1. **ESP-NOW radio is required; a cloud database is an option.** Venue Wi-Fi can't be counted on: hotel-style networks with an "I agree" page, or simply no permission to add a dozen devices. So the hub reaches our devices by ESP-NOW, a radio protocol between ESP32 boards that needs no Wi-Fi network at all, and that must always work on its own. Devices that follow a cloud database directly (no hub in the path) stay an option for rooms with good Wi-Fi, untested.
 2. **A room without internet is a later problem.** Rooms usually stream their music, so a room without internet is broken anyway. A local fallback through the hub can come later.
 3. **The bars.**
-   * **Radio:** 99.9% of commands delivered within 100 ms at the worst spot, with 12+ devices and the house Wi-Fi busy.
+   * **Radio:** 99.9% of commands delivered within 100 ms at the worst spot, with 12+ devices and the building Wi-Fi busy.
    * **Cloud database, if ever used:** 99.9% of cues delivered; p99 from click to device ≤ 300 ms; devices in one room within 100 ms of each other (candles flicker together), held over hours and through Wi-Fi drops.
    * Every result reports the median and p99 latency, the signal strength, and the margin left over the bar.
 4. **One command language, any wire.** Any microcontroller that can read a line of text can be a Scene Machine device (an Arduino Nano running one effect, say), and a room with poor radio can run wires instead.
    * **Commands don't depend on the transport:** the same line ([WIREFORMAT.md](WIREFORMAT.md)) over ESP-NOW, USB serial, a UART wire, perhaps RS-485 for long runs.
    * **Small enough for the smallest device:** a line fits one ESP-NOW packet (195 characters) and parses in an AVR Nano's 2 KB of RAM.
    * **Bridges:** a radio device can pass lines to wired devices on its UART (and back), so a Nano needs no radio of its own. The hub is the same idea over USB.
-   * **Addressing is part of the line** (`to=`), so a line means the same thing on every path, including a broadcast wire.
+   * **Addressing is part of the line** (`toName`, `toType`, `toTags`), so a line means the same thing on every path, including a broadcast wire.
 5. **A stack that survives losses.** *Draft, to be settled while building.* Even the best link loses 0.2–1% of single packets on a quiet bench ([What we measured](#what-we-measured)), and a crowded venue is worse, so the stack assumes losses and makes them harmless rather than chasing a perfect link.
    * **ESP-NOW as the default**, because it needs no venue Wi-Fi; **wired serial (UART, RS-485 for long runs) for permanent installs**, with the same firmware (decision 4).
    * **Devices follow state, not events.** Each change goes out with ×5 repeats, and the JS SDK re-sends each device's latest state (with its sequence number) about once a second, so a device that misses a change catches up within a second, on any transport ([JS SDK](../js/README.md#why-lost-packets-dont-matter)).
@@ -45,13 +45,15 @@ Someone sets up a room, adds its devices, and keeps them up to date from a web p
     1. **Add devices:** the hub broadcasts "who's there?"; our devices in range answer with their id, firmware version, and whether they already belong to a room.
     2. The page lists the new ones, each with a **Blink** button that makes it flash, so the user knows which physical device is which.
     3. The user names it and gives it a type and tags.
-    4. The page saves it, and sends the device its name and tags to store, so one broadcast still reaches every device it matches.
+    4. The page saves it, and sends the device its name, type and tags to store, so one broadcast still reaches every device it matches: each device filters for itself. If a device's copy ever drifts from the saved list (a reset, a reflash), the SDK resends it when the device next reports in; the saved list wins.
     5. Identity is the chip's MAC, so nothing is typed in.
 
     KAUF and Govee bulbs join through their plugins instead: found on the network, then named the same way.
 12. **Trust, kept light.** At pairing a device stores its hub's id and then obeys only that hub, so two rooms side by side don't drive each other's lights. Unpairing, or a reset (a button held at power-up, or a reflash), frees it. **Firmware updates must be signed by their publisher**, and checked before the device switches to the new image; makers sign their own builds with their own key. No encryption for now.
-13. **A flash page in the browser.** Built on Espressif's open-source browser flashing tools (ESP Web Tools / `esptool-js`): plug a board into USB, pick what it is (hub, candle, radio module), click Install. For preflashing, for spare modules, and for recovering a board that won't boot ("hold BOOT while plugging in"). Chrome and Edge, as WebSerial is.
+13. **A flash page in the browser.** Built on Espressif's open-source browser flashing tools (ESP Web Tools / `esptool-js`): plug a board into USB, pick what it is (hub, candle, radio module), click Install. The page detects the chip (`esptool-js` reads it), offers only the images built for that family from the manifest, and handles boards behind USB-to-serial chips as well as the S3's own USB. For preflashing, for spare modules, and for recovering a board that won't boot ("hold BOOT while plugging in"). Chrome and Edge, as WebSerial is.
 14. **A preflashed radio module for other people's hardware.** A small board running our firmware hears the hub over ESP-NOW and passes each command line to someone else's controller over a serial wire, with status back if they want. Three wires (our TX to their RX, ground, optionally their TX to our RX, through a divider if their controller is 5 V). Their side only reads a line and acts on it, with our reference parser and effects library to copy. The radio, antenna and updates stay ours; their controller's firmware stays theirs. The same module works on a long serial cable for a wired install.
+
+15. **Devices talk back with events and reports.** Props signal the page through the hub. **Events** (something happened: `solved`, `pressed`) are resent by the device until acknowledged and reach the page exactly once. **Reports** (how things are: a drawer open, a battery level) are sent on change and with every status message, so the latest value always gets through without acks. The firmware only says what happened; what the room does about it is the page's ([WIREFORMAT.md](WIREFORMAT.md#lines-from-devices)).
 
 ### Addressing
 
@@ -65,7 +67,8 @@ What our tests found ([What we measured](#what-we-measured)).
 
 **The hub:**
 
-- **Not an ESP32-C3 SuperMini.** A Seeed XIAO ESP32-S3 (or another well-built board) with an external antenna. An S3 can also show up as "Scene Machine" over USB and speak WebUSB ([HUB.md](HUB.md)); a C3 can't.
+- **Recommended: a Seeed XIAO ESP32-S3** (or another well-built S3 board) with an external antenna. An S3 can also show up under its room's name over USB and speak WebUSB.
+- **Any ESP32 works.** The software adapts to what each board can do, and every release is tested on an S3, a C3, a C6 and an original ESP32 ([HUB.md, "Hub boards"](HUB.md#hub-boards)). A C3 SuperMini has the least margin, and runs hot when sending a lot.
 - **Hold the antenna upright**, fixed by the enclosure, so it can't be laid flat.
 - **Keep it away from the laptop:** on a USB cable, raised above the lid line, never under or behind a metal laptop.
 - **Keep PCBs, batteries and wiring away from the antenna**, or at least to its side, not between it and the room.

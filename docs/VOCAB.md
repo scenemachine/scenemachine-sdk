@@ -1,0 +1,66 @@
+# Vocabulary
+
+What each word means in these docs. When a word here is used elsewhere, it means exactly this.
+
+## The pieces
+
+- **Room:** one space with its own hub and devices: an escape room, a Jubensha table, a haunt, a living room. The SDK talks to one room at a time.
+- **Hub:** the small ESP32 board on the browser's USB that carries everything to and from the room's devices ([HUB.md](HUB.md)). Any ESP32 can be one; an S3 is recommended ([Hub boards](HUB.md#hub-boards)).
+- **Device:** anything in the room the SDK can drive or hear from: an LED strip, a candle, a bulb, a fog machine, a lock, a keypad. Ours run the [Arduino SDK](../arduino/README.md); other brands' are reached through plugins.
+- **Prop:** a device players interact with (a keypad, a drawer, a lock), usually one that talks back with events and reports. Every prop is a device.
+- **Page:** the web page (your app) that uses the SDK. It decides what the room should look like and when, and owns the UI, storage and timing.
+- **Operator:** the person running the room from the page.
+- **Plugin:** a class that teaches the SDK one family of devices (our own, Govee, KAUF, …): how to find them, send them a state and hear back from them ([Writing a plugin](../js/README.md#writing-a-plugin)).
+- **Pipe:** one of the four ways a plugin reaches hardware through the hub: `espnow`, `serial`, `http`, `udp` ([HUB.md](HUB.md#the-four-pipes)).
+- **SDK:** this project's code: the JavaScript SDK in `js/`, the Arduino SDK in `arduino/`, and the hub firmware.
+
+## Talking to devices
+
+- **State:** what a device should be right now, as a plain object of keys and **values** (`{ effect: 'flame', color: '#ff3300' }`). A state replaces the device's whole previous state.
+- **Values:** the keys and values in a state (`color: '#ff3300'`, `locked: false`), the same pairs that become `key=value` on the wire. Code calls the object `values` (`set(filter, values)`), so "prop" only ever means a prop in the room.
+- **Color:** the light a state asks for: `'#rrggbb'`, or a **white** given by its temperature in kelvin (`'2700K'` warm, `'6500K'` daylight). Each device turns it into its own LEDs.
+- **Brightness:** how bright, from 0 to 1, applied to whatever is lit.
+- **Effect:** what an LED device shows (`solid`, `stripes`, `throb`, `flame`, `lightning`, `strobe`, `sparkle`; [EFFECTS.md](EFFECTS.md)), run on the device itself.
+- **Sequence:** several states sent over time by the page, such as a lightning strike followed by a slow fade. Anything more elaborate than one effect is a sequence.
+- **Fade:** how long a device takes to reach a new state, in milliseconds. It belongs to the change, not the state.
+- **Default:** what a device shows for any key a state doesn't name. A device's defaults are its own.
+- **Filter:** which devices a call reaches: `{}` for every device, or narrowed by `name`, `type` and `tags`, combined with AND ([Filters](../js/README.md#filters)).
+- **Name, type, tags:** how a device is addressed. A **name** is unique in the room (`over-03`); a **type** says what it is (`strip`, `bulb`, `lock`); **tags** group devices (`over`, `odd`).
+- **Confirmed:** sent with a request for a "got it" from each device (`setConfirmed()`), and awaited.
+- **Refresh:** the SDK re-sending each device's latest state about once a second, so a device that missed one catches up.
+- **`seq` (sequence number):** the number `SceneMachine` gives every state it sends, always higher than the last. A device applies only a `seq` newer than the last it applied, so repeats and refreshes are harmless.
+
+## Hearing from devices
+
+- **Event:** a device telling the page something happened, once (`solved`, `pressed`). Resent until acknowledged, and delivered to the page exactly once.
+- **Report:** a device telling the page how things are now (`drawer: 'open'`, `battery: 40`). Sent on change and with every status message; never acknowledged.
+- **`es` (event number):** a device's own number for each event, so repeats can be dropped.
+- **Ack:** an acknowledgement. Devices send `ack=<seq>` for a confirmed state; the SDK sends `got=<es>` for an event.
+
+## On the wire
+
+- **Wire format:** the text lines our devices send and receive ([WIREFORMAT.md](WIREFORMAT.md)).
+- **Line:** one message on the wire, such as `seq=1042&toTags=odd&effect=flame`: a URL query string without the `?`, and never with escapes. At most 195 characters.
+- **Key, value:** the two halves of each `key=value` part of a line, and of each entry in a state's values.
+- **Reserved key:** a key the SDK and devices use for their own bookkeeping, so a state can't use it for a value of its own: `seq` (the sequence number), `toName`, `toType`, `toTags` (the filter), `ack` and `got` (acknowledgements), `evt` and `es` (events), `rep` (reports). `set({}, { seq: 5 })` is refused with a `TypeError`. Every other key is free for effects and custom devices.
+- **List:** several values in one, comma-separated (`colors=ffff00,ff0080`).
+- **`toName`, `toType`, `toTags`:** the filter on the wire: whom a line is for, by name, type and tags. No filter keys means every device.
+- **Percentage:** a position along a strip as a share of its length (`50%`), which each device turns into its own pixel.
+- **Test vectors:** the shared table of objects, the exact lines they must give, and the exact errors, that both the JS and the Arduino code are tested against.
+
+## Setting up
+
+- **Discover:** ask every plugin for devices in range that aren't in the room yet.
+- **Identify:** make one device blink, so you know which physical device it is.
+- **Pair:** add a device to the room. It stores its name, type, tags and its hub's id, and from then on obeys only that hub.
+- **Hub identity:** the name, room id and landing page a hub stores, so it shows up under its room's name and the SDK can tell it's the right hub ([HUB.md](HUB.md#the-hubs-identity)).
+- **Manifest:** the small JSON file listing the latest firmware for each kind of device and board ([Firmware updates](../js/README.md#firmware-updates)).
+
+## Radio and USB
+
+- **ESP-NOW:** a radio protocol between ESP32 boards that needs no Wi-Fi network. How the hub reaches our devices.
+- **Broadcast:** one radio message heard by every device in range. **Unicast:** one sent to a single device's MAC, which the radio acknowledges.
+- **×5:** sending each broadcast five times, 8 ms apart, to ride out single lost packets.
+- **MAC:** a chip's hardware address; how our devices are identified.
+- **WebSerial, WebUSB:** the two browser APIs the SDK uses to reach a hub over USB. The SDK picks one itself ([The USB link](HUB.md#the-usb-link)).
+- **USB-OTG:** the USB controller in S2 and S3 chips that lets a hub choose its own USB name and offer WebUSB.
