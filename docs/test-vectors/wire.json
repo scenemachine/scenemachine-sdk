@@ -234,9 +234,9 @@
     {
       "name": "integer key: seq at its largest",
       "input": {
-        "seq": 4294967295
+        "seq": 999999999999
       },
-      "line": "seq=4294967295"
+      "line": "seq=999999999999"
     },
     {
       "name": "integer key: seq below 0",
@@ -246,9 +246,16 @@
       "error": "TypeError"
     },
     {
-      "name": "integer key: seq above 32 bits",
+      "name": "integer key: seq past 32 bits is fine",
       "input": {
         "seq": 4294967296
+      },
+      "line": "seq=4294967296"
+    },
+    {
+      "name": "integer key: seq past its largest",
+      "input": {
+        "seq": 1000000000000
       },
       "error": "TypeError"
     },

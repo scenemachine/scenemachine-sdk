@@ -26,8 +26,18 @@
  * - toWire() and fromWire() are the friendlier wrappers the rest of the SDK
  *   uses: a seq, a filter and values in, the same shape out.
  *
- * Nothing here escapes or guesses. A value that can't be written exactly is
- * refused with a TypeError; a line that would be too long, with a RangeError.
+ * Why two layers? The flat one is the contract every device in every
+ * language must agree on, so it's kept small and tested to the letter; the
+ * friendly one is just convenience for JavaScript, and can change without
+ * touching a single device.
+ *
+ * And why refuse odd characters instead of escaping them, the way web
+ * addresses do (%20 for a space)? Because the other end is often a tiny chip
+ * with very little memory. A rule simple enough to check in a few lines, with
+ * nothing to unescape, is one less way for a device to misread a command. So
+ * nothing here escapes or guesses: a value that can't be written exactly is
+ * refused with a TypeError, and a line that would be too long with a
+ * RangeError, loudly, before it's sent.
  *
  * The full rules: docs/WIREFORMAT.md.
  */
@@ -40,13 +50,14 @@ export const RESERVED = Object.freeze([
   'seq', 'toName', 'toType', 'toTags', 'ack', 'evt', 'es', 'rep', 'got',
 ]);
 
-// Reserved keys whose values are 32-bit unsigned integers.
+// Reserved keys whose values are counters: whole numbers, 0 or more.
 const INTEGER_KEYS = new Set(['seq', 'ack', 'es', 'got']);
 
 // Reserved keys whose values are names: strings, or for toTags a list.
 const NAME_KEYS = new Set(['toName', 'toType', 'toTags', 'evt']);
 
-const MAX_UINT32 = 4294967295;
+// The largest counter, so lines stay short and devices can use 64 bits.
+const MAX_COUNTER = 999999999999;
 const MAX_MAGNITUDE = 1e12;
 
 const KEY = /^[A-Za-z][A-Za-z0-9]{0,11}$/;
@@ -153,6 +164,10 @@ export function decodeLine (line) {
 /**
  * Builds the line for one state.
  *
+ * @example
+ * toWire({ seq: 1042, filter: { tags: ['odd'] }, values: { effect: 'flame' } })
+ * // -> 'seq=1042&toTags=odd&effect=flame'
+ *
  * @param {object} message
  * @param {number} message.seq the state's sequence number
  * @param {{name?: string, type?: string, tags?: string[]}} [message.filter]
@@ -201,6 +216,10 @@ export function toWire ({ seq, filter = {}, values = {}, ack = false } = {}) {
 /**
  * Reads a line into the same shape toWire takes, plus any other reserved
  * keys present (evt, es, rep, got). Works for lines from devices too.
+ *
+ * @example
+ * fromWire('evt=solved&es=3071&tries=4')
+ * // -> { evt: 'solved', es: 3071, filter: {}, values: { tries: 4 } }
  *
  * @param {string} line
  * @returns {{
@@ -265,9 +284,9 @@ function encodeValue (key, value) {
  */
 function encodeItem (key, item) {
   if (INTEGER_KEYS.has(key)) {
-    if (!Number.isInteger(item) || item < 0 || item > MAX_UINT32) {
+    if (!Number.isInteger(item) || item < 0 || item > MAX_COUNTER) {
       throw new TypeError(
-        `"${key}" must be a whole number from 0 to ${MAX_UINT32}`);
+        `"${key}" must be a whole number from 0 to ${MAX_COUNTER}`);
     }
     return String(item);
   }

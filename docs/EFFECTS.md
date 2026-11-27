@@ -152,7 +152,7 @@ What today's firmware and the old site do, and how each is expressed in the new 
 |---|---|---|
 | `setcolor` | room controller | `solid` with `fade` |
 | `gradient` | candle | `stripes` with `blend: 1` |
-| `stripes` (`s1`…`s8`, `c1`…`c8`) | candle | `stripes` with `colors` and `starts` |
+| `stripes` (`s1`...`s8`, `c1`...`c8`) | candle | `stripes` with `colors` and `starts` |
 | `aura` | room controller, one game | `stripes`, faded in from black (`fade: 4000`) |
 | `throb` | candle | `throb`, kept, with 0–1 levels and `depth` |
 | `lightning` | candle, room controller | `lightning`, kept, with `rate` and `burst` |

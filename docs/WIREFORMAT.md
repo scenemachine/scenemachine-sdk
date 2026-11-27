@@ -39,7 +39,7 @@ PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
 - **Lines follow the URL rules (RFC 3986)**, which allow `,`, `%` and `-` in a query as they are.
 - **No escapes, ever.** Lines never contain `%2C`-style percent-escapes or `+` for a space. `toWire()` refuses any value that would need one (spaces, `&`, `=`, `+`, non-ASCII), so a device never has to decode anything.
 - **So don't build lines with `URLSearchParams` or `encodeURIComponent`.** They follow the stricter HTML form rules and would escape our commas and percent signs (`%2C`, `%25`). Lines are only ever made by `toWire()`.
-- **Lists are comma-separated:** `colors=ffff00,ff0080`. A common API convention (`fields=a,b,c`), and the shortest. Standard parsers hand you the whole string `'ffff00,ff0080'` to split. We don't use repeated keys (`colors=…&colors=…`) or brackets (`colors[]=…`). Languages disagree on what those mean: PHP keeps only the last repeated key, while Python and `URLSearchParams.getAll()` give a list. And both cost several characters per item.
+- **Lists are comma-separated:** `colors=ffff00,ff0080`. A common API convention (`fields=a,b,c`), and the shortest. Standard parsers hand you the whole string `'ffff00,ff0080'` to split. We don't use repeated keys (`colors=...&colors=...`) or brackets (`colors[]=...`). Languages disagree on what those mean: PHP keeps only the last repeated key, while Python and `URLSearchParams.getAll()` give a list. And both cost several characters per item.
 - **Percentages** (`50%`) parse fine everywhere: a `%` not followed by two hex digits is left as it is.
 - **Each key appears once.** A repeated key is a malformed line.
 
@@ -60,12 +60,12 @@ PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
 
 ## The rules of toWire()
 
-- **`seq`** is a 32-bit number that `SceneMachine` assigns to every state it sends. No method takes a `seq`, so neither a page nor a plugin can set or reuse one. It's seeded from the clock at start so it still grows after a page reload. A device applies a line only if its `seq` is newer than the last one it applied ([JS SDK, "Why lost packets don't matter"](../js/README.md#why-lost-packets-dont-matter)).
+- **`seq`** is a whole number that `SceneMachine` assigns to every state it sends. No method takes a `seq`, so neither a page nor a plugin can set or reuse one. It's seeded from the clock at start so it still grows after a page reload. A device applies a line only if its `seq` is newer than the last one it applied ([JS SDK, "Why lost packets don't matter"](../js/README.md#why-lost-packets-dont-matter)).
 - **Order is fixed:** `seq`, then the filter (`toName`, `toType`, `toTags`), then `ack`, then the other reserved keys (`evt`, `es`, `rep`, `got`), then every other key, sorted by character code (so capitals come first). The same object always gives the same line, byte for byte.
 - **Keys on the wire are the JavaScript keys**, letter for letter: `effect`, `colors`, `brightness`, `fade`. Anyone watching a serial monitor can read a line. Keys mean what [EFFECTS.md](EFFECTS.md) says, and a custom device's own keys (`locked`, `glow`) go out just the same. A key, once released, never changes meaning; new meanings get new keys. A singular and its plural (`color`, `colors`) are two different keys; each effect says which it reads, and a device treats a single value as a one-item list.
 - **The filter becomes three keys:** `toName`, `toType` and `toTags` (sorted, duplicates dropped, comma-separated). A device must match every one that's present. `{}` gives none of them, meaning every device. Any other field, an empty `tags`, or `tags` given as a string (`'over,odd'`) is a `TypeError`. They start with `to` because a pairing line uses the plain words `name`, `type` and `tags` for what a device should *store*, not whom a line is *for*.
 - **Keys** are letters and digits, starting with a letter, at most 12 characters (`effect`, `glow`, `colorTemp`). The reserved keys (`seq`, `toName`, `toType`, `toTags`, `ack`, `evt`, `es`, `rep`, `got`) can't be values: `toWire()` refuses them in `values`.
-- **Reserved keys have fixed kinds:** `seq`, `ack`, `es` and `got` are whole numbers from 0 to 4294967295; `toName`, `toType` and `evt` are single names, and `toTags` one or more, following the string rule.
+- **Reserved keys have fixed kinds:** `seq`, `ack`, `es` and `got` are whole numbers from 0 to 999,999,999,999 (devices keep them in 64 bits); `toName`, `toType` and `evt` are single names, and `toTags` one or more, following the string rule.
 - **Values**, the only kinds allowed:
   - **Colors:** a string `#rrggbb` (any case) is sent as lowercase `rrggbb`. A white is a color too, written as its temperature in kelvin: `'2700K'` (any case, a whole number from 1000 to 10000) is sent as `2700k`. See [Color and white](#color-and-white).
   - **Booleans:** sent as `1` or `0`.
@@ -115,14 +115,14 @@ sm.set({ type: 'strip' }, {
   colors: ['#ffff00', '#ff0080'],
   starts: ['0%', '50%'],
 });
-// on the wire: …&colors=ffff00,ff0080&effect=stripes&starts=0%,50%
+// on the wire: ...&colors=ffff00,ff0080&effect=stripes&starts=0%,50%
 ```
 
 - **Either form, per value.** A plain number is still an absolute pixel (`30`); a percentage is relative (`'50%'`). The device can tell them apart by the `%`, so one list can hold both (`starts: ['0%', 30]`). Use pixels only when you know the strip.
 - **How a device turns it into a pixel:** `index = floor(percent × numLeds / 100)`, so `0%` is the first LED and `100%` is one past the last, the end of the strip. Ranges are half-open (from the start up to, but not including, the end), so `0%–50%` and `50%–100%` tile a strip with no LED in both and none left out, whether it has an odd or an even number.
-- **Bands are parallel lists:** `colors[i]` starts at `starts[i]` and runs, with a hard edge, to the next band's start; LEDs before the first start take the first color. If one list is shorter, the effect uses as many bands as the shorter list has. (Today's firmware sends the same thing as `s1`…`s8` and `c1`…`c8`, and marks a fraction of the strip with a decimal point, `0.5`, rather than `%`.)
+- **Bands are parallel lists:** `colors[i]` starts at `starts[i]` and runs, with a hard edge, to the next band's start; LEDs before the first start take the first color. If one list is shorter, the effect uses as many bands as the shorter list has. (Today's firmware sends the same thing as `s1`...`s8` and `c1`...`c8`, and marks a fraction of the strip with a decimal point, `0.5`, rather than `%`.)
 - **Bands that fade in** are `stripes` with a `fade`: from black, `{ effect: 'stripes', colors, starts, fade: 4000 }` brings the bands up over 4 seconds.
-- **Length:** each band costs about 11 characters (`ff0080,` plus `50%,`). Eight bands, the most `stripes` takes, with a tag filter come to 138 of the 195 characters allowed; with `blend`, `scroll` and `fade` too, about 175. Lists matter more than key length here: one key per band (`color1=…&start1=…`) would need about 180 for six.
+- **Length:** each band costs about 11 characters (`ff0080,` plus `50%,`). Eight bands, the most `stripes` takes, with a tag filter come to 138 of the 195 characters allowed; with `blend`, `scroll` and `fade` too, about 175. Lists matter more than key length here: one key per band (`color1=...&start1=...`) would need about 180 for six.
 
 ## Lines from devices
 
@@ -141,7 +141,7 @@ device → hub:   evt=solved&es=3071&tries=4
 hub → device:   got=3071                   (sent by the SDK, unicast to that device)
 ```
 
-- **`es`** is the device's event number: 32 bits, started at a random value when the device boots, then counting up. The SDK remembers the last few per device and ignores repeats, so a page sees each event exactly once.
+- **`es`** is the device's event number: started at a random value when the device boots (a random 32-bit number is plenty), then counting up. The SDK remembers the last few per device and ignores repeats, so a page sees each event exactly once.
 - **The device resends** an unacknowledged event every 250 ms for 2 seconds, then every 2 seconds until it's acknowledged. It keeps up to 8 waiting, in order.
 - **Event names** follow the string rule (`solved`, `pressed`, `card-scanned`). Any other keys are the event's values (`tries=4`).
 

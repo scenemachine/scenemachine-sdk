@@ -10,7 +10,7 @@ What each word means in these docs. When a word here is used elsewhere, it means
 - **Prop:** a device players interact with (a keypad, a drawer, a lock), usually one that talks back with events and reports. Every prop is a device.
 - **Page:** the web page (your app) that uses the SDK. It decides what the room should look like and when, and owns the UI, storage and timing.
 - **Operator:** the person running the room from the page.
-- **Plugin:** a class that teaches the SDK one family of devices (our own, Govee, KAUF, …): how to find them, send them a state and hear back from them ([Writing a plugin](../js/README.md#writing-a-plugin)).
+- **Plugin:** a class that teaches the SDK one family of devices (our own, Govee, KAUF, ...): how to find them, send them a state and hear back from them ([Writing a plugin](../js/README.md#writing-a-plugin)).
 - **Pipe:** one of the four ways a plugin reaches hardware through the hub: `espnow`, `serial`, `http`, `udp` ([HUB.md](HUB.md#the-four-pipes)).
 - **SDK:** this project's code: the JavaScript SDK in `js/`, the Arduino SDK in `arduino/`, and the hub firmware.
 

@@ -6,16 +6,16 @@ The Arduino library for building Scene Machine devices and the hub on ESP32 boar
 
 ## What a device does
 
-- **Parse one key=value line** of up to 195 characters ([WIREFORMAT.md](../docs/WIREFORMAT.md)), small enough for an AVR Nano, with the same readable keys as JavaScript (`effect`, `colors`, `starts`, …).
+- **Parse one key=value line** of up to 195 characters ([WIREFORMAT.md](../docs/WIREFORMAT.md)), small enough for an AVR Nano, with the same readable keys as JavaScript (`effect`, `colors`, `starts`, ...).
 - **Read lists** with one routine, by walking a value's commas in place with no memory set aside. The same routine reads the tags in `toTags=` and in a pair line, and color and position lists in values. A single value is a one-item list.
 - **Match the filter keys** `toName`, `toType` and `toTags` (all of them) against what it stored at pairing. Ignore the line if any present key doesn't match. No filter keys means every device.
-- **Apply a `seq` only if it's newer** than the last applied. Store the last applied per hub, and start fresh when paired.
+- **Apply a `seq` only if it's newer** than the last applied. Store the last applied per hub, and start fresh when paired. Keep it in a 64-bit number (`uint64_t`): a `seq` can go up to 999,999,999,999, so 32 bits would overflow in 2039.
 - **Replace its state** with the line's values, defaults for the rest. Run `fade` locally, so transitions are smooth.
 - **Turn colors into its own LEDs:** a color (`ff8800`) or a white (`2700k`), scaled by `brightness`, mapped to however it's built: RGB, RGBW with a known white temperature, or warm and cool whites. Helpers in the library do the math (`rgbToRgbw()`, `kelvinToRgb()`); the device's LED layout is a setting in its sketch ([WIREFORMAT.md](../docs/WIREFORMAT.md#color-and-white)).
 - **Read positions** given as `50%` against its own LED count (`floor(percent × numLeds / 100)`, ranges half-open), and plain numbers as pixel indexes.
 - **Answer `ack=1`** with `ack=<seq>&name=<name>`.
 - **Send events** (`evt=solved&es=<n>`) when something happens, and resend each until the hub answers `got=<n>`: every 250 ms for 2 s, then every 2 s, keeping up to 8 in order ([WIREFORMAT.md](../docs/WIREFORMAT.md#lines-from-devices)).
-- **Send reports** (`rep=1&…`, all current values) whenever one changes, and again with each status message.
+- **Send reports** (`rep=1&...`, all current values) whenever one changes, and again with each status message.
 - **Answer `who`** with its id, kind, board, firmware, and whether it's paired (and to whom).
 - **Store its name, type, tags and hub id** from a pair line, in flash so they survive a power cut, and obey only that hub ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 12). They're what the device matches `toName`, `toType` and `toTags` against, so a device that hasn't been paired, or was reset, acts only on lines with no filter. It reports them in its `who` answer and status, so the SDK can resend them if they've drifted from the room's saved list.
 - **Take firmware** in acked chunks, check the signature, switch, and fall back if the new image doesn't check in.
@@ -47,7 +47,7 @@ arduino/
   library.properties   name, version, supported architectures
   src/
     SceneMachine.h     include this one
-    …                  the line parser, the comm layer, the effects (LedManager and its effects)
+    ...                  the line parser, the comm layer, the effects (LedManager and its effects)
   examples/
     Hub/               the hub firmware (docs/HUB.md)
     Candle/            an LED device: effects on a strip or candle

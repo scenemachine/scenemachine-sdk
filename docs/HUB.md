@@ -122,7 +122,7 @@ Build with **USB Mode: USB-OTG (TinyUSB)** and **USB CDC On Boot: Disabled** (ot
 
 Tested on a XIAO ESP32-S3 with Chrome on macOS:
 
-- The WebSerial chooser shows "Scene Machine (cu.usbmodem…)". Chrome always adds the operating system's port name.
+- The WebSerial chooser shows "Scene Machine (cu.usbmodem...)". Chrome always adds the operating system's port name.
 - The WebUSB chooser shows just "Scene Machine".
 - Plugging the hub in brings up Chrome's notification: "Scene Machine detected. Go to scenemachine.app to connect."
 - The name can come from flash storage, so each device can have its own.
@@ -150,13 +150,13 @@ Because the name comes from flash, setup can **name the hub after its room**. Th
 
 What that gives a room:
 
-- **The right hub, by name.** The WebSerial chooser shows "Scene Machine - Choshu North (cu.usbmodem…)", the WebUSB chooser just "Scene Machine - Choshu North". A desk with several hubs on it sorts itself out.
+- **The right hub, by name.** The WebSerial chooser shows "Scene Machine - Choshu North (cu.usbmodem...)", the WebUSB chooser just "Scene Machine - Choshu North". A desk with several hubs on it sorts itself out.
 - **Plugging in opens the room.** Chrome's notification reads "Scene Machine - Choshu North detected", and clicking it opens that room's page, not a home page.
 - **A guard against the wrong hub.** If Gaming Room's hub is plugged in where Choshu North is expected, the SDK knows before anything is sent ([JS SDK](../js/README.md#the-hubs-identity)).
 
 How it's set, from the page (`sm.setHubIdentity()`):
 
-1. The SDK sends `hub name=…`, `hub room=…` and `hub url=…`. The hub saves them.
+1. The SDK sends `hub name=...`, `hub room=...` and `hub url=...`. The hub saves them.
 2. The SDK sends `hub restart-usb`. The hub restarts its USB with the new descriptors, so it drops off and comes back (the room's devices don't notice: the radio keeps running).
 3. The SDK reconnects by itself and checks the hub's report. Chrome's permission follows the hub's serial number, not its name, so nothing has to be granted again.
 

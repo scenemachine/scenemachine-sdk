@@ -1,6 +1,6 @@
 # The JavaScript SDK
 
-> **Mostly design.** This guide describes the SDK as it will be. Built so far: the wire format (`internal/wire.mjs`) and the test runner. See the [roadmap](../ROADMAP.md).
+> **Partly built.** This guide describes the SDK as it will be. Built so far, and tested against a fake hub: the wire format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, and the built-in plugin's sending and listening. Not yet: connecting to a real hub (`connect()`), pairing, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
 
 The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles and props, and other people's (KAUF and Govee bulbs, and whatever plugins add).
 
@@ -150,7 +150,7 @@ A filter is just an object, and each field narrows it; so does each extra tag. F
 Same arguments, one difference: whether you wait to hear back.
 
 - **`set(filter, values)`** is fire and forget. It goes out at once (as a broadcast, sent ×5 for our devices). You don't await it. It's for anything with an ongoing look: lights, effects, the fog machine.
-- **`await setConfirmed(filter, values)`** asks each matching device directly for a "got it", retrying, and resolves when all have answered. If any never does, it rejects with an error listing them (`err.missing`). It's for things that must happen: a lock, a one-shot prop. It costs more radio traffic, so don't use it for every light.
+- **`await setConfirmed(filter, values)`** asks each matching device directly for a "got it", resending every 250 ms, and resolves when all have answered (within 2 seconds, or `{ timeoutMs }`). If any never does, it rejects with an error listing them (`err.missing`). It's for things that must happen: a lock, a one-shot prop. It costs more radio traffic, so don't use it for every light.
 
 Both are remembered and refreshed, below.
 
@@ -158,7 +158,7 @@ Both are remembered and refreshed, below.
 
 Props don't only listen. A keypad is solved, a button is pressed, a drawer is opened. There are two kinds of signal back, for two different needs:
 
-- **Events: something happened, once.** `solved`, `pressed`, `card-scanned`. Each arrives at your page **exactly once**: the device keeps resending it until the hub acknowledges it, and the SDK drops any duplicates. Listen with `sm.on('device-event', …)`.
+- **Events: something happened, once.** `solved`, `pressed`, `card-scanned`. Each arrives at your page **exactly once**: the device keeps resending it until the hub acknowledges it, and the SDK drops any duplicates. Listen with `sm.on('device-event', ...)`.
 - **Reports: how something is right now.** A drawer is open, a card is on the reader, the battery is at 40%. The device sends them when they change and again in its regular status message, so the latest value always gets through even if one message is lost. They appear on the device record as `reported`, and fire `device-changed`.
 
 ```js
@@ -177,7 +177,7 @@ Use an event when your game must react to a moment, and a report when it needs t
 
 Radio loses packets: even on a quiet bench, 0.2–1% of them ([ARCHITECTURE.md, "What we measured"](../docs/ARCHITECTURE.md#what-we-measured)). So:
 
-- **Every call gets a sequence number**, always higher than the last one.
+- **Every call gets a sequence number**, always higher than the last one: the number of tenths of a second since the start of 2026, or one more than the last if that's higher. So the numbers keep rising after a page reloads, as long as a page averages fewer than 10 states a second.
 - **The SDK re-sends each device's latest state about once a second** (`refreshMs`), with its original sequence number.
 - **A device applies a sequence number only if it's newer** than the last one it applied, and ignores the rest.
 
@@ -191,7 +191,7 @@ A device that missed a change catches up within a second, and one that heard it 
 new SceneMachine({
   plugins,           // extra plugins (Govee, KAUF, yours); ours is always built in
   firmwareManifest,  // URL of the firmware manifest; default: the official one
-  refreshMs,         // how often latest states are re-sent; default 1000
+  refreshMs,         // how often latest states are re-sent; default 1000, 0 for never
   statusMs,          // how often plugins are asked for device status; default 10000
 })
 ```
@@ -392,13 +392,13 @@ The SDK reads a **manifest**, a small JSON file next to the firmware images. The
   "images": [
     { "kind": "candle", "board": "xiao-c6", "version": "1.5.0",
       "url": "candle-xiao-c6-1.5.0.bin", "size": 912384,
-      "sha256": "9f2c…", "signature": "MEUCIQ…" },
+      "sha256": "9f2c...", "signature": "MEUCIQ..." },
     { "kind": "hub", "board": "xiao-s3", "version": "1.5.0",
       "url": "hub-xiao-s3-1.5.0.bin", "size": 1048576,
-      "sha256": "41ab…", "signature": "MEQCIF…" },
+      "sha256": "41ab...", "signature": "MEQCIF..." },
     { "kind": "kauf-bulb", "board": "esp8266", "version": "2.1.0",
       "url": "kauf-a15-2.1.0.bin", "size": 378112,
-      "sha256": "c07e…", "signature": "MEYCIQ…" }
+      "sha256": "c07e...", "signature": "MEYCIQ..." }
   ]
 }
 ```
@@ -432,14 +432,17 @@ class MyPlugin {
   async discover (hub, { timeoutMs }) {}
 
   // Sends one state to some devices. With confirm, resolves { confirmed: [ids] }.
-  async apply (hub, devices, values, { seq, filter, fade, confirm }) {}
+  // clock is the SDK's clock (now, setTimeout, sleep): use it, not timers.
+  async apply (hub, devices, values, { seq, filter, fade, confirm, timeoutMs, clock }) {}
 
   // -> { online, rssi, firmware, ... } for one device; the SDK polls it every statusMs.
   async status (hub, device) {}
 
   // Optional:
-  // Called once when the hub connects: pass device signals up.
-  listen (hub, { event, report }) {}   // event(deviceId, name, values); report(deviceId, values)
+  // Called once when the hub connects: pass device signals up through room:
+  // known(id), heard(id, rssi), event(id, name, values), report(id, values),
+  // error(error, context).
+  listen (hub, room) {}
   async identify (hub, deviceOrFound) {}                    // blink
   async pair (hub, found, { name, type, tags }) {}          // store name/tags/hub on the device
   async unpair (hub, device) {}
@@ -530,12 +533,12 @@ Built so far are marked ✓; the rest is planned.
 ```
 js/
   README.md                 this guide
-  index.mjs                 the one entry point: SceneMachine, the optional plugins, colors
+✓ index.mjs                 the one entry point: SceneMachine and SceneMachinePlugin today; other plugins and colors later
   colors.mjs                a starter set of named colors (plain objects)
-  SceneMachine.mjs          the one public class
-  Emitter.mjs               on() / off()
+✓ SceneMachine.mjs          the one public class, a thin front for internal/Room.mjs
+✓ Emitter.mjs               on() / off()
   plugins/
-    SceneMachinePlugin.mjs  our devices, always loaded by SceneMachine.mjs
+  ✓ SceneMachinePlugin.mjs  our devices, always loaded by SceneMachine.mjs
     KaufPlugin.mjs
     GoveeLanPlugin.mjs
   internal/
@@ -543,7 +546,10 @@ js/
     SerialLink.mjs          WebSerial
     WebUsbLink.mjs          WebUSB, the hub's vendor interface
     Hub.mjs                 the hub protocol and its pipes
-    Registry.mjs            the device list, filters, latest states
+  ✓ Room.mjs                the core: everything SceneMachine does
+  ✓ Registry.mjs            the device list, filters, latest states
+  ✓ clock.mjs               the real clock (tests use a fake one)
+  ✓ seq.mjs                 sequence numbers
   ✓ wire.mjs                toWire() / fromWire(), encodeLine() / decodeLine(): objects to lines and back
   tests/
   ✓ index.html              open it in a browser to run every test
@@ -552,7 +558,14 @@ js/
   ✓ all.mjs                 the list of test files
   ✓ wire.test.mjs           the shared vectors, round trips and fuzzing
   ✓ fuzz.mjs                seeded random values
-    fakes/                  fake navigator.serial and navigator.usb, a fake hub
+  ✓ core.test.mjs           the emitter, sequence numbers, the registry and filters
+  ✓ room.test.mjs           set(), the refresh, the public class
+  ✓ plugin.test.mjs         confirmed states, events and reports
+  ✓ helpers.mjs             a ready-made room with three devices
+    fakes/
+    ✓ FakeClock.mjs         a clock tests move by hand
+    ✓ FakeHub.mjs           a hub that records what's sent and plays devices
+      (later)               fake navigator.serial and navigator.usb
 ```
 
 The internals and their rules are in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#under-the-hood).

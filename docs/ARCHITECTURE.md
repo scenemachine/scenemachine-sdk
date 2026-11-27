@@ -38,7 +38,7 @@ Someone sets up a room, adds its devices, and keeps them up to date from a web p
 7. **Plugins live in the page, the hub is thin.** The page knows its devices and translates a state into each device's messages, in JavaScript ([Writing a plugin](../js/README.md#writing-a-plugin)). A new plugin is a page update, not a firmware update. The hub offers a few generic pipes: send ESP-NOW, write a serial line, send UDP, make an HTTP request on the local network ([HUB.md](HUB.md)). Two exceptions:
    * **Our own devices run their effects locally.** The page sends one line, `flame` with its parameters, and the flicker never crosses the network.
    * **A native hub plugin only where a protocol can't be a simple pipe:** a Zigbee coordinator, Hue's streaming mode.
-8. **The standard message is the contract.** The comm and effects libraries are one open implementation of it. A device receives `flame` with the standard parameters (color, speed, …) and does its best: a strip runs a flame, a bulb flickers, someone's custom build does what suits it. Simple on/off devices (a fog machine) take on and off. **No capability manifest** in the first version.
+8. **The standard message is the contract.** The comm and effects libraries are one open implementation of it. A device receives `flame` with the standard parameters (color, speed, ...) and does its best: a strip runs a flame, a bulb flickers, someone's custom build does what suits it. Simple on/off devices (a fog machine) take on and off. **No capability manifest** in the first version.
 9. **Updates are pushed through the hub.** The page downloads the firmware (the browser has internet) and the hub delivers it in each device's own way: over ESP-NOW in chunks with acks for our devices (many can share one broadcast, with missing chunks re-sent), and by HTTP to the `/update` page KAUF bulbs already have. **Our devices never need Wi-Fi, internet or TLS**, so they still work anywhere. Only the hub and network devices (KAUF, Govee) need the venue's Wi-Fi. Other brands' devices (Govee, Hue, Sonos) get no updates from us.
 10. **A version check when a room starts.** The hub asks our devices "who's there, and what firmware?", and the page can offer "New firmware for 6 devices. Install now?".
 11. **Pairing goes through the hub, in the page.**
@@ -146,5 +146,9 @@ An earlier, private version of this system taught us what not to repeat:
 - **Awkward networks:** moving the hub and network devices to a new Wi-Fi later; 5 GHz-only venues.
 - **Refresh per plugin:** once a second suits ESP-NOW, but may be too much for a dozen bulbs over UDP, or for HTTP to KAUF. Should a plugin set its own rate?
 - **Hidden-tab throttling** in practice, with and without music playing.
+- **A reset with no page running.** A button on the wall that resets the room is simplest as a prop: it sends `evt=reset` and the page runs its reset sequence. But sometimes no page is connected (the hub isn't plugged in). Possible paths, none designed yet:
+  - a special "reset" line telling devices to accept the next sequence number whatever it is, from paired senders only;
+  - the hub stamping sequence numbers itself and holding a few fallback states, played when the reset button's event arrives and no page is connected;
+  - ordering by clock time rather than by sequence number, which would need every device's clock kept in sync.
 - **A room with no hub:** devices following a cloud database directly (decision 1). If it comes, it would be a different link inside the same `SceneMachine`, not a different API.
 - Wire-format questions are in [WIREFORMAT.md](WIREFORMAT.md#open-questions); USB and hub questions in [HUB.md](HUB.md#open-questions).

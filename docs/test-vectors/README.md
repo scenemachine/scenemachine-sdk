@@ -9,12 +9,12 @@ The shared definition of the [wire format](../WIREFORMAT.md): objects, the exact
   "version": 1,
   "maxLine": 195,
   "encode": [
-    { "name": "…", "input": { "seq": 1044, "effect": "off" }, "line": "seq=1044&effect=off" },
-    { "name": "…", "input": { "x": "a b" }, "error": "TypeError" }
+    { "name": "...", "input": { "seq": 1044, "effect": "off" }, "line": "seq=1044&effect=off" },
+    { "name": "...", "input": { "x": "a b" }, "error": "TypeError" }
   ],
   "decode": [
-    { "name": "…", "line": "ack=1045&name=vault-lock", "output": { "ack": 1045, "name": "vault-lock" } },
-    { "name": "…", "line": "x=1&x=2", "error": "TypeError" }
+    { "name": "...", "line": "ack=1045&name=vault-lock", "output": { "ack": 1045, "name": "vault-lock" } },
+    { "name": "...", "line": "x=1&x=2", "error": "TypeError" }
   ]
 }
 ```

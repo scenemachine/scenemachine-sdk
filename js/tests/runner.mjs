@@ -1,16 +1,23 @@
 /**
  * runner.mjs: a tiny test runner for the SDK, with no dependencies.
  *
+ * Why write our own, instead of using QUnit or Jest? Those are installed with
+ * npm, and this project promises no dependencies: anyone can open the tests in
+ * a browser, or run them with plain Node, without installing anything first.
+ * The runner is about a hundred lines, and shaped like QUnit, so the tests
+ * could move over easily if we ever switched.
+ *
  * A test is a named function that makes checks ("asserts"): this value should
  * equal that one, this call should throw. The runner calls every registered
  * test and reports which passed. The same tests run in a browser page
  * (index.html) and from a terminal (run.mjs).
  *
- * It's shaped like QUnit, a popular test library, so it should feel familiar:
+ * It's shaped like QUnit, a popular test library, so it should feel familiar.
  *
- *   test('a tag filter', assert => {
- *     assert.equal(toWire(...), 'seq=1042&toTags=odd&effect=flame');
- *   });
+ * @example
+ * test('a tag filter', assert => {
+ *   assert.equal(toWire(...), 'seq=1042&toTags=odd&effect=flame');
+ * });
  */
 
 const registered = [];
@@ -94,6 +101,31 @@ export class Assert {
     }
     const wanted = errorType ? errorType.name : 'an error';
     this.fail(message, `expected ${wanted}, but nothing was thrown`);
+  }
+
+  /**
+   * Passes if the promise rejects with an instance of errorType (any error,
+   * if omitted). Await it: await assert.rejects(promise, TypeError).
+   *
+   * @param {Promise<*>} promise
+   * @param {Function} [errorType]
+   * @param {string} [message]
+   * @returns {Promise<*>} the rejection's error, for further checks
+   */
+  async rejects (promise, errorType, message = '') {
+    this.checks++;
+    try {
+      await promise;
+    } catch (error) {
+      if (errorType && !(error instanceof errorType)) {
+        this.fail(message, `expected ${errorType.name}, ` +
+          `got ${error?.constructor?.name}: ${error?.message}`);
+      }
+      return error;
+    }
+    const wanted = errorType ? errorType.name : 'a rejection';
+    this.fail(message, `expected ${wanted}, but it resolved`);
+    return undefined;
   }
 
   /**

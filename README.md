@@ -8,6 +8,14 @@ This project is by [Rabbit Hole Recreation Services](https://rabbithole.rs). For
 
 > **Early days.** We're writing the designs first, in the open, and the code comes next. Everything here describes how it will work; see the [roadmap](ROADMAP.md) for what's built so far.
 
+## Why this exists
+
+Why not just buy some smart bulbs and an app? We tried. Effects in a room usually mean one of three things: expensive show-control gear and someone in a booth to run it; a pile of smart-home apps that each control their own brand and don't talk to each other; or a tangle of homemade gadgets, each built for one room and understood by one person. And all of them tend to depend on Wi-Fi, which in a hotel ballroom or a busy venue is exactly what you can't count on.
+
+We wanted something simpler: one small, cheap hub that talks to every device by its own radio, no Wi-Fi needed; one plain language that every device understands, from our LED strips to a little Arduino on a wire; and any web browser as the controller. Tell the room "candles flicker, the table goes red", and it happens, reliably, even when a radio message gets lost along the way.
+
+That's what this is: an SDK, short for "software development kit", the code and instructions you need to build with Scene Machine. It's open source so nobody has to start from scratch the way we did: use our designs as they are, build your own devices that join in, or connect the gear you already have.
+
 ## How it works
 
 You need three things:
