@@ -1,17 +1,28 @@
 # The wire format
 
-> **Design: not built yet.** See the [roadmap](../ROADMAP.md).
+> **Built:** `js/internal/wire.mjs` and its tests ([roadmap](../ROADMAP.md), milestone 1). The device side comes with milestone 5.
 
 The messages our devices receive: one short line of text each, the same whether it arrives by ESP-NOW radio, a USB cable or a plain serial wire ([ARCHITECTURE.md](ARCHITECTURE.md), decision 4). This is the contract between the [JavaScript SDK](../js/README.md) and every device, ours and anyone's built with the [Arduino SDK](../arduino/README.md). Other brands' devices (Govee, KAUF) speak their own protocols through their plugins and never see these lines.
 
 ## JSON in, lines out
 
-**In JavaScript you only ever work with objects.** Filters, values and replies are plain objects, and no page or plugin builds a line by hand. Lines are made and read in one place, `js/internal/wire.mjs`, by two small pure functions:
+**In JavaScript you only ever work with objects.** Filters, values and replies are plain objects, and no page or plugin builds a line by hand. Lines are made and read in one place, `js/internal/wire.mjs`, in two layers of small pure functions:
 
 ```js
-toWire({ seq, filter, values, ack })  // -> 'seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200'
-fromWire(line)                       // -> { seq: 1042, toTags: 'odd', values: { color: 'ff3300', effect: 'flame', fade: 200 } }
+// What the SDK uses: a state in, the same shape back
+toWire({ seq: 1042, filter: { tags: ['odd'] }, values: { effect: 'flame', color: '#ff3300', fade: 200 } })
+  // -> 'seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200'
+fromWire('seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200')
+  // -> { seq: 1042, filter: { tags: ['odd'] }, values: { color: 'ff3300', effect: 'flame', fade: 200 } }
+fromWire('evt=solved&es=3071&tries=4')
+  // -> { evt: 'solved', es: 3071, filter: {}, values: { tries: 4 } }
+
+// Underneath: flat objects, every rule below, and what the test vectors check
+encodeLine({ seq: 1042, toTags: 'odd', effect: 'flame' })   // -> 'seq=1042&toTags=odd&effect=flame'
+decodeLine('ack=1045&name=vault-lock')                     // -> { ack: 1045, name: 'vault-lock' }
 ```
+
+`fromWire()` always returns a `filter` (with `tags` as a list, even of one) and `values` (every key that isn't reserved), plus any reserved keys present: `seq`, `ack`, `evt`, `es`, `rep`, `got`.
 
 They are kept deliberately dumb: no escaping, no guessing, a fixed order. Keys are the same readable words as in JavaScript, and lists are sent as one comma-separated value. Anything they can't encode exactly, they refuse with an error rather than send something a device might misread.
 
@@ -50,15 +61,16 @@ PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
 ## The rules of toWire()
 
 - **`seq`** is a 32-bit number that `SceneMachine` assigns to every state it sends. No method takes a `seq`, so neither a page nor a plugin can set or reuse one. It's seeded from the clock at start so it still grows after a page reload. A device applies a line only if its `seq` is newer than the last one it applied ([JS SDK, "Why lost packets don't matter"](../js/README.md#why-lost-packets-dont-matter)).
-- **Order is fixed:** `seq`, then the filter (`toName`, `toType`, `toTags`), then `ack`, then the values in alphabetical order of their keys. The same object always gives the same line, byte for byte.
+- **Order is fixed:** `seq`, then the filter (`toName`, `toType`, `toTags`), then `ack`, then the other reserved keys (`evt`, `es`, `rep`, `got`), then every other key, sorted by character code (so capitals come first). The same object always gives the same line, byte for byte.
 - **Keys on the wire are the JavaScript keys**, letter for letter: `effect`, `colors`, `brightness`, `fade`. Anyone watching a serial monitor can read a line. Keys mean what [EFFECTS.md](EFFECTS.md) says, and a custom device's own keys (`locked`, `glow`) go out just the same. A key, once released, never changes meaning; new meanings get new keys. A singular and its plural (`color`, `colors`) are two different keys; each effect says which it reads, and a device treats a single value as a one-item list.
-- **The filter becomes three keys:** `toName`, `toType` and `toTags` (sorted, comma-separated). A device must match every one that's present. `{}` gives none of them, meaning every device. Any other field, an empty `tags`, or `tags` given as a string (`'over,odd'`) is a `TypeError`. They start with `to` because a pairing line uses the plain words `name`, `type` and `tags` for what a device should *store*, not whom a line is *for*.
-- **Keys** are letters and digits, starting with a letter, at most 12 characters (`effect`, `glow`, `colorTemp`). `seq`, `toName`, `toType`, `toTags` and `ack` are reserved.
+- **The filter becomes three keys:** `toName`, `toType` and `toTags` (sorted, duplicates dropped, comma-separated). A device must match every one that's present. `{}` gives none of them, meaning every device. Any other field, an empty `tags`, or `tags` given as a string (`'over,odd'`) is a `TypeError`. They start with `to` because a pairing line uses the plain words `name`, `type` and `tags` for what a device should *store*, not whom a line is *for*.
+- **Keys** are letters and digits, starting with a letter, at most 12 characters (`effect`, `glow`, `colorTemp`). The reserved keys (`seq`, `toName`, `toType`, `toTags`, `ack`, `evt`, `es`, `rep`, `got`) can't be values: `toWire()` refuses them in `values`.
+- **Reserved keys have fixed kinds:** `seq`, `ack`, `es` and `got` are whole numbers from 0 to 4294967295; `toName`, `toType` and `evt` are single names, and `toTags` one or more, following the string rule.
 - **Values**, the only kinds allowed:
   - **Colors:** a string `#rrggbb` (any case) is sent as lowercase `rrggbb`. A white is a color too, written as its temperature in kelvin: `'2700K'` (any case, a whole number from 1000 to 10000) is sent as `2700k`. See [Color and white](#color-and-white).
   - **Booleans:** sent as `1` or `0`.
   - **Percentages:** a string of a number and `%`, from `'0%'` to `'100%'`, is sent with its number in canonical form, rounded to 2 decimal places (`'50%'`, `'33.33%'`, `'12.5%'`). The device turns it into a position on itself; see [Positions on a strip](#positions-on-a-strip). `'150%'`, `'-5%'`, `'50 %'` and `'%'` are errors.
-  - **Numbers:** finite, rounded to 3 decimal places, written without exponents, trailing zeros or `-0` (`0.6`, `200`, `-1.25`).
+  - **Numbers:** finite and smaller than a trillion (10¹²) either way, rounded to 3 decimal places, written without exponents, trailing zeros or `-0` (`0.6`, `200`, `-1.25`).
   - **Strings:** letters, digits, `.`, `_` and `-` only, and not empty (`flame`, `over-03`). Nothing that could be read as a separator (`& = + , :`), no spaces, and no non-ASCII characters.
   - **Lists:** an array of the values above, sent comma-separated, in the order given (`['#ffff00', '#ff0080']` → `ffff00,ff0080`; `['0%', 40]` → `0%,40`). Elements can be of mixed kinds. There are no nested arrays, no `null` elements and no empty strings. An empty array is left out, like `null`. A one-item list is sent exactly like a single value (`['50%']` → `50%`). Unlike tags in `toTags`, value lists are never sorted, because their order is the meaning.
   - **`null` or `undefined`:** the key is left out, so the device uses its default.
@@ -68,9 +80,11 @@ PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
 
 ## The rules of fromWire()
 
-It splits on `&` and then on the first `=`. A value containing `,` becomes an array, split on the commas. Each value or element that is a canonical number (the form `toWire` writes) becomes a number, and everything else stays a string, percentages included (`'50%'`).
+It splits on `&` and then on the first `=`. A value containing `,` becomes an array, split on the commas. Each value or element that is a canonical number (the form `toWire` writes: `-1.25`, `0`, never `0.50`, `007`, `-0` or `1e5`) becomes a number, and everything else stays a string, percentages and whites included (`'50%'`, `'2700k'`). **Names are always strings**, even all digits: `toName=12` is the name `'12'`.
 
-Keys stay as they are on the wire (`c`, not `color`): `fromWire()` reads device replies, which use wire keys anyway. A one-item list comes back as a single value, which is why a device must accept both. It never guesses colors or booleans: the device and the plugin know what their keys mean. A malformed line (an empty key, a duplicate key, a part without `=`) is a `TypeError`.
+A one-item list comes back as a single value, which is why a device must accept both. It never guesses colors or booleans: the device and the plugin know what their keys mean. So a color of only digits (`112233`) reads as a number; whoever reads `color` turns it back.
+
+A malformed line is a `TypeError`: an empty line, a part without `=`, an empty key or value, a duplicate key, an empty list item, or any character the format never writes (a space, `#`, `+`, non-ASCII). A line over 195 bytes is a `RangeError`.
 
 ## Color and white
 
@@ -146,7 +160,7 @@ Besides states, our devices take a few lines of their own: `who` (answer with id
 
 `wire.mjs` is the most-tested file in the SDK:
 
-- **A table of vectors,** `docs/test-vectors/wire.json`: an object, the exact line it must give, or the exact error. Every rule above has at least one passing and one failing case: every reserved key, lists of each kind and of mixed kinds, a one-item list, an empty one, a nested one, and the length boundary at 195 and 196 bytes. The same file drives the Arduino parser's tests, so both sides are held to one definition.
+- **A table of vectors,** [`docs/test-vectors/wire.json`](test-vectors/README.md): an object, the exact line it must give, or the exact error. Every rule above has at least one passing and one failing case: every reserved key, lists of each kind and of mixed kinds, a one-item list, an empty one, a nested one, and the length boundary at 195 and 196 bytes. The same file drives the Arduino parser's tests, so both sides are held to one definition.
 - **Round trips:** `toWire(fromWire(line)) === line` for every line `toWire` can produce. `fromWire(toWire(x))` equals `x` normalized: colors lowercased without `#`, booleans as 1/0, numbers rounded, nulls and empty arrays dropped, one-item arrays as single values.
 - **Fuzzing** with a seeded random generator (no dependencies): thousands of random objects. Each either encodes to a line that round-trips, or throws one of the two documented errors, never anything else.
 

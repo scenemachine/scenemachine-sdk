@@ -21,7 +21,10 @@ Thanks for helping. Scene Machine is a Rabbit Hole Recreation Services project, 
 ## Tests
 
 - **Logic gets tests in the same change** that adds it.
-- **The tiny runner in `js/tests/` has no dependencies.** Run everything by opening `js/tests/index.html` in a browser, or from a terminal with `node js/tests/run.mjs` (Deno and Bun work too).
+- **The tiny runner in `js/tests/` has no dependencies.** Its API is shaped like QUnit: `test('name', assert => { assert.equal(…); assert.deepEqual(…); assert.ok(…); assert.throws(…) })`. Run everything either way:
+  - **From a terminal:** `node js/tests/run.mjs` (Node 22 or later). It prints each failure and exits with 1 if anything failed. Deno and Bun should work too, but aren't tested yet.
+  - **In a browser:** serve the repository's root (`python3 -m http.server 8000`) and open `http://localhost:8000/js/tests/`.
+- **New test files** are listed in `js/tests/all.mjs`, so both ways run them.
 - **`wire.mjs` is tested hardest:** the shared vectors, round trips, and seeded fuzzing ([WIREFORMAT.md](docs/WIREFORMAT.md#tested-to-death)).
 - USB code is tested against fake `navigator.serial` and `navigator.usb`, then by hand with the [examples](examples/README.md) on real hardware: one hub of each kind in [the test set](docs/HUB.md#tested-on-every-release), not just the recommended S3.
 

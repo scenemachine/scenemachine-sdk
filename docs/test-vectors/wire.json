@@ -1,0 +1,850 @@
+{
+  "version": 1,
+  "maxLine": 195,
+  "encode": [
+    {
+      "name": "doc: a tag filter, a color, a fade",
+      "input": {
+        "seq": 1042,
+        "toTags": "odd",
+        "effect": "flame",
+        "color": "#FF3300",
+        "fade": 200
+      },
+      "line": "seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200"
+    },
+    {
+      "name": "doc: type and two tags",
+      "input": {
+        "seq": 1043,
+        "toType": "strip",
+        "toTags": [
+          "odd",
+          "over"
+        ],
+        "effect": "throb",
+        "speed": 0.6
+      },
+      "line": "seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6"
+    },
+    {
+      "name": "doc: every device",
+      "input": {
+        "seq": 1044,
+        "effect": "off"
+      },
+      "line": "seq=1044&effect=off"
+    },
+    {
+      "name": "doc: a confirmed lock",
+      "input": {
+        "seq": 1045,
+        "toName": "vault-lock",
+        "ack": 1,
+        "locked": false
+      },
+      "line": "seq=1045&toName=vault-lock&ack=1&locked=0"
+    },
+    {
+      "name": "doc: a boolean and a rounded number",
+      "input": {
+        "seq": 1046,
+        "toName": "fog",
+        "on": true,
+        "level": 0.33333
+      },
+      "line": "seq=1046&toName=fog&level=0.333&on=1"
+    },
+    {
+      "name": "doc: stripes with positions",
+      "input": {
+        "seq": 1047,
+        "toTags": "under",
+        "effect": "stripes",
+        "colors": [
+          "#ffff00",
+          "#ff0080",
+          "#00ffcc"
+        ],
+        "starts": [
+          "0%",
+          "40%",
+          "75%"
+        ]
+      },
+      "line": "seq=1047&toTags=under&colors=ffff00,ff0080,00ffcc&effect=stripes&starts=0%,40%,75%"
+    },
+    {
+      "name": "doc: a custom key",
+      "input": {
+        "seq": 1048,
+        "toName": "over-03",
+        "effect": "solid",
+        "color": "#ff0000",
+        "glow": 2
+      },
+      "line": "seq=1048&toName=over-03&color=ff0000&effect=solid&glow=2"
+    },
+    {
+      "name": "doc: a white and a brightness",
+      "input": {
+        "seq": 1049,
+        "toType": "bulb",
+        "color": "2700K",
+        "brightness": 0.06
+      },
+      "line": "seq=1049&toType=bulb&brightness=0.06&color=2700k"
+    },
+    {
+      "name": "doc: a white in a list",
+      "input": {
+        "seq": 1050,
+        "toTags": "under",
+        "effect": "stripes",
+        "colors": [
+          "#ff0000",
+          "3000K",
+          "#0000ff"
+        ]
+      },
+      "line": "seq=1050&toTags=under&colors=ff0000,3000k,0000ff&effect=stripes"
+    },
+    {
+      "name": "doc: a device's ack",
+      "input": {
+        "ack": 1045,
+        "name": "vault-lock"
+      },
+      "line": "ack=1045&name=vault-lock"
+    },
+    {
+      "name": "doc: an event",
+      "input": {
+        "evt": "solved",
+        "es": 3071,
+        "tries": 4
+      },
+      "line": "evt=solved&es=3071&tries=4"
+    },
+    {
+      "name": "doc: a report",
+      "input": {
+        "rep": 1,
+        "battery": 40,
+        "drawer": "open"
+      },
+      "line": "rep=1&battery=40&drawer=open"
+    },
+    {
+      "name": "doc: an event's acknowledgement",
+      "input": {
+        "got": 3071
+      },
+      "line": "got=3071"
+    },
+    {
+      "name": "order: reserved keys first, in their fixed order, then the rest sorted",
+      "input": {
+        "got": 1,
+        "rep": 1,
+        "es": 2,
+        "evt": "x",
+        "ack": 3,
+        "toTags": "t",
+        "toType": "y",
+        "toName": "n",
+        "seq": 4,
+        "zeta": 1,
+        "alpha": 2
+      },
+      "line": "seq=4&toName=n&toType=y&toTags=t&ack=3&evt=x&es=2&rep=1&got=1&alpha=2&zeta=1"
+    },
+    {
+      "name": "order: sorted by character code, capitals first",
+      "input": {
+        "b": 1,
+        "B": 2,
+        "a": 3
+      },
+      "line": "B=2&a=3&b=1"
+    },
+    {
+      "name": "number: -0 is written 0",
+      "input": {
+        "x": -0.0
+      },
+      "line": "x=0"
+    },
+    {
+      "name": "number: rounded to 3 decimals",
+      "input": {
+        "x": 1.23456
+      },
+      "line": "x=1.235"
+    },
+    {
+      "name": "number: no trailing zeros",
+      "input": {
+        "x": 2.5
+      },
+      "line": "x=2.5"
+    },
+    {
+      "name": "number: a whole number",
+      "input": {
+        "x": 100
+      },
+      "line": "x=100"
+    },
+    {
+      "name": "number: negative",
+      "input": {
+        "x": -1.25
+      },
+      "line": "x=-1.25"
+    },
+    {
+      "name": "number: tiny rounds to 0",
+      "input": {
+        "x": 0.0004
+      },
+      "line": "x=0"
+    },
+    {
+      "name": "number: largest allowed",
+      "input": {
+        "x": 999999999999
+      },
+      "line": "x=999999999999"
+    },
+    {
+      "name": "number: 1e12 is too large",
+      "input": {
+        "x": 1000000000000
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "number: 1e21 is too large",
+      "input": {
+        "x": 1e+21
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "integer key: seq at its largest",
+      "input": {
+        "seq": 4294967295
+      },
+      "line": "seq=4294967295"
+    },
+    {
+      "name": "integer key: seq below 0",
+      "input": {
+        "seq": -1
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "integer key: seq above 32 bits",
+      "input": {
+        "seq": 4294967296
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "integer key: seq with a fraction",
+      "input": {
+        "seq": 1.5
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "integer key: seq as a string",
+      "input": {
+        "seq": "5"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "integer key: seq as a list",
+      "input": {
+        "seq": [
+          1,
+          2
+        ]
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "string: letters, digits, dot, underscore, dash",
+      "input": {
+        "x": "Over_03.b-2"
+      },
+      "line": "x=Over_03.b-2"
+    },
+    {
+      "name": "string: a space is refused",
+      "input": {
+        "x": "a b"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "string: & is refused",
+      "input": {
+        "x": "a&b"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "string: = is refused",
+      "input": {
+        "x": "a=b"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "string: + is refused",
+      "input": {
+        "x": "a+b"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "string: , is refused",
+      "input": {
+        "x": "a,b"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "string: empty is refused",
+      "input": {
+        "x": ""
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "string: non-ASCII is refused",
+      "input": {
+        "x": "café"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "color: uppercase becomes lowercase, without #",
+      "input": {
+        "c": "#ABCDEF"
+      },
+      "line": "c=abcdef"
+    },
+    {
+      "name": "color: three digits are refused",
+      "input": {
+        "c": "#abc"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "color: not hex is refused",
+      "input": {
+        "c": "#gggggg"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "white: 1000K",
+      "input": {
+        "c": "1000K"
+      },
+      "line": "c=1000k"
+    },
+    {
+      "name": "white: 10000k, lowercase in",
+      "input": {
+        "c": "10000k"
+      },
+      "line": "c=10000k"
+    },
+    {
+      "name": "white: 999K is too cold",
+      "input": {
+        "c": "999K"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "white: 10001K is too hot",
+      "input": {
+        "c": "10001K"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "white: fractional kelvin is refused",
+      "input": {
+        "c": "2700.5K"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "percent: 0%",
+      "input": {
+        "s": "0%"
+      },
+      "line": "s=0%"
+    },
+    {
+      "name": "percent: 100%",
+      "input": {
+        "s": "100%"
+      },
+      "line": "s=100%"
+    },
+    {
+      "name": "percent: trailing zeros dropped",
+      "input": {
+        "s": "12.50%"
+      },
+      "line": "s=12.5%"
+    },
+    {
+      "name": "percent: rounded to 2 decimals",
+      "input": {
+        "s": "33.333%"
+      },
+      "line": "s=33.33%"
+    },
+    {
+      "name": "percent: 100.01% is refused",
+      "input": {
+        "s": "100.01%"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "percent: negative is refused",
+      "input": {
+        "s": "-5%"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "percent: a space is refused",
+      "input": {
+        "s": "50 %"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "percent: a bare % is refused",
+      "input": {
+        "s": "%"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "list: colors",
+      "input": {
+        "c": [
+          "#ffff00",
+          "#ff0080"
+        ]
+      },
+      "line": "c=ffff00,ff0080"
+    },
+    {
+      "name": "list: mixed kinds",
+      "input": {
+        "s": [
+          "0%",
+          40
+        ]
+      },
+      "line": "s=0%,40"
+    },
+    {
+      "name": "list: one item is sent as a single value",
+      "input": {
+        "s": [
+          "50%"
+        ]
+      },
+      "line": "s=50%"
+    },
+    {
+      "name": "list: an empty list is left out",
+      "input": {
+        "s": [],
+        "e": "off"
+      },
+      "line": "e=off"
+    },
+    {
+      "name": "list: a list in a list is refused",
+      "input": {
+        "s": [
+          [
+            1
+          ]
+        ]
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "list: a null item is refused",
+      "input": {
+        "s": [
+          1,
+          null
+        ]
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "list: an empty string item is refused",
+      "input": {
+        "s": [
+          "a",
+          ""
+        ]
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "list: an object item is refused",
+      "input": {
+        "s": [
+          {
+            "a": 1
+          }
+        ]
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "null is left out",
+      "input": {
+        "e": "off",
+        "x": null
+      },
+      "line": "e=off"
+    },
+    {
+      "name": "an object value is refused",
+      "input": {
+        "x": {
+          "a": 1
+        }
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "an empty object is refused",
+      "input": {},
+      "error": "TypeError"
+    },
+    {
+      "name": "only nulls is refused",
+      "input": {
+        "x": null
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "key: starting with a digit is refused",
+      "input": {
+        "1x": 1
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "key: 12 characters is allowed",
+      "input": {
+        "twelvecharss": 1
+      },
+      "line": "twelvecharss=1"
+    },
+    {
+      "name": "key: 13 characters is refused",
+      "input": {
+        "thirteenchars": 1
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "key: an underscore is refused",
+      "input": {
+        "a_b": 1
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "name key: toName with a space is refused",
+      "input": {
+        "toName": "a b"
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "name key: toName as a list is refused",
+      "input": {
+        "toName": [
+          "a",
+          "b"
+        ]
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "name key: evt as a number is refused",
+      "input": {
+        "evt": 5
+      },
+      "error": "TypeError"
+    },
+    {
+      "name": "name key: toTags as a list",
+      "input": {
+        "toTags": [
+          "odd",
+          "over"
+        ]
+      },
+      "line": "toTags=odd,over"
+    },
+    {
+      "name": "length: exactly 195 bytes",
+      "input": {
+        "x": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "line": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "length: 196 bytes is refused",
+      "input": {
+        "x": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "error": "RangeError"
+    },
+    {
+      "name": "name key: a name of digits",
+      "input": {
+        "toName": "12"
+      },
+      "line": "toName=12"
+    }
+  ],
+  "decode": [
+    {
+      "name": "doc: a state",
+      "line": "seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200",
+      "output": {
+        "seq": 1042,
+        "toTags": "odd",
+        "color": "ff3300",
+        "effect": "flame",
+        "fade": 200
+      }
+    },
+    {
+      "name": "doc: a list of tags",
+      "line": "seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6",
+      "output": {
+        "seq": 1043,
+        "toType": "strip",
+        "toTags": [
+          "odd",
+          "over"
+        ],
+        "effect": "throb",
+        "speed": 0.6
+      }
+    },
+    {
+      "name": "doc: a device's ack",
+      "line": "ack=1045&name=vault-lock",
+      "output": {
+        "ack": 1045,
+        "name": "vault-lock"
+      }
+    },
+    {
+      "name": "doc: an event",
+      "line": "evt=solved&es=3071&tries=4",
+      "output": {
+        "evt": "solved",
+        "es": 3071,
+        "tries": 4
+      }
+    },
+    {
+      "name": "doc: a report",
+      "line": "rep=1&battery=40&drawer=open",
+      "output": {
+        "rep": 1,
+        "battery": 40,
+        "drawer": "open"
+      }
+    },
+    {
+      "name": "percentages stay strings",
+      "line": "s=0%,40%,75%",
+      "output": {
+        "s": [
+          "0%",
+          "40%",
+          "75%"
+        ]
+      }
+    },
+    {
+      "name": "a white stays a string",
+      "line": "c=2700k",
+      "output": {
+        "c": "2700k"
+      }
+    },
+    {
+      "name": "a color stays a string",
+      "line": "c=ff3300",
+      "output": {
+        "c": "ff3300"
+      }
+    },
+    {
+      "name": "a color of digits reads as a number: the reader knows its keys",
+      "line": "c=112233",
+      "output": {
+        "c": 112233
+      }
+    },
+    {
+      "name": "number: negative decimal",
+      "line": "x=-1.25",
+      "output": {
+        "x": -1.25
+      }
+    },
+    {
+      "name": "names stay strings, even digits",
+      "line": "toName=12&toTags=007,3514K&evt=1",
+      "output": {
+        "toName": "12",
+        "toTags": [
+          "007",
+          "3514K"
+        ],
+        "evt": "1"
+      }
+    },
+    {
+      "name": "number: zero",
+      "line": "x=0",
+      "output": {
+        "x": 0
+      }
+    },
+    {
+      "name": "not canonical: trailing zero stays a string",
+      "line": "x=0.50",
+      "output": {
+        "x": "0.50"
+      }
+    },
+    {
+      "name": "not canonical: leading zeros stay a string",
+      "line": "x=007",
+      "output": {
+        "x": "007"
+      }
+    },
+    {
+      "name": "not canonical: -0 stays a string",
+      "line": "x=-0",
+      "output": {
+        "x": "-0"
+      }
+    },
+    {
+      "name": "not canonical: an exponent stays a string",
+      "line": "x=1e5",
+      "output": {
+        "x": "1e5"
+      }
+    },
+    {
+      "name": "length: exactly 195 bytes",
+      "line": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "output": {
+        "x": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "error: empty line",
+      "line": "",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: a part without =",
+      "line": "x",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: an empty key",
+      "line": "=1",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: an empty value",
+      "line": "x=",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: a duplicate key",
+      "line": "x=1&x=2",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: a space",
+      "line": "x=a b",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: = inside a value",
+      "line": "x=a=b",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: an empty list item",
+      "line": "x=1,,2",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: a trailing comma",
+      "line": "x=1,",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: an empty part",
+      "line": "&x=1",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: a # (encodeLine never writes one)",
+      "line": "x=#ff0000",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: a key starting with a digit",
+      "line": "1x=2",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: 196 bytes",
+      "line": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "error": "RangeError"
+    }
+  ]
+}

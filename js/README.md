@@ -1,6 +1,6 @@
 # The JavaScript SDK
 
-> **Design: not built yet.** This guide describes the SDK as it will be. See the [roadmap](../ROADMAP.md).
+> **Mostly design.** This guide describes the SDK as it will be. Built so far: the wire format (`internal/wire.mjs`) and the test runner. See the [roadmap](../ROADMAP.md).
 
 The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles and props, and other people's (KAUF and Govee bulbs, and whatever plugins add).
 
@@ -525,6 +525,8 @@ const rgb = hex => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3,
 
 ## Files
 
+Built so far are marked ✓; the rest is planned.
+
 ```
 js/
   README.md                 this guide
@@ -542,11 +544,14 @@ js/
     WebUsbLink.mjs          WebUSB, the hub's vendor interface
     Hub.mjs                 the hub protocol and its pipes
     Registry.mjs            the device list, filters, latest states
-    wire.mjs                toWire() / fromWire(): objects to lines and back
+  ✓ wire.mjs                toWire() / fromWire(), encodeLine() / decodeLine(): objects to lines and back
   tests/
-    index.html              open it in a browser to run every test
-    run.mjs                 or from a terminal: node, deno or bun
-    runner.mjs              the tiny test runner (no dependencies)
+  ✓ index.html              open it in a browser to run every test
+  ✓ run.mjs                 or from a terminal: node js/tests/run.mjs
+  ✓ runner.mjs              the tiny test runner, shaped like QUnit (no dependencies)
+  ✓ all.mjs                 the list of test files
+  ✓ wire.test.mjs           the shared vectors, round trips and fuzzing
+  ✓ fuzz.mjs                seeded random values
     fakes/                  fake navigator.serial and navigator.usb, a fake hub
 ```
 
