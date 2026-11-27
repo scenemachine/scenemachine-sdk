@@ -1,0 +1,199 @@
+<!doctype html>
+<!-- hub-e2e.html: the whole chain on real boards. It explains itself. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hub End to End</title>
+<link rel="icon" href="../../../assets/img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="../../../assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="../../../assets/css/scenemachine.css">
+<style>
+  /* This page only: the checks, as a numbered list. */
+  #results { font: 13px/1.6 var(--mono); padding-left: 24px; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Hub end to end</h1>
+<p class="intro">The whole chain, on real boards: this browser, WebSerial,
+  the hub firmware, the radio and a device. It runs by itself when the
+  page opens; reload to run it again.</p>
+<section class="intro">
+<h2>You need</h2>
+<p>Two boards on this device's USB: one running the Hub example and one
+  running the Listener example (<code>arduino/examples/</code>), both
+  already paired with this address. The
+  <a href="serial-probe.html">WebSerial probe</a> can pair them.</p>
+<h2>What it checks</h2>
+<ol>
+  <li>The SDK finds and connects to the hub by itself, as any page
+    would.</li>
+  <li>The Listener is among the other paired ports; the page reads it.</li>
+  <li>With the Listener loaded as a device, <code>sm.set()</code> reaches
+    it over the radio, from the hub's MAC.</li>
+  <li>The refresh keeps sending that state.</li>
+  <li><code>sm.setConfirmed()</code> resolves, which only happens if the
+    Listener's ack came back through the radio, the hub and the SDK.</li>
+  <li><code>sm.setConfirmed()</code> on a device that doesn't exist fails,
+    and names it.</li>
+</ol>
+<h2>Why a page, and not a unit test?</h2>
+<p>The unit tests check each piece against fakes. This checks that the
+  real pieces fit together. The results are also on
+  <code>window.e2e</code>, for driving it from the console.</p>
+</section>
+<section class="card">
+<p id="summary" class="status wait">Running...</p>
+<ol id="results"></ol>
+</section>
+</main>
+
+<script type="module">
+import { SceneMachine } from '../../index.mjs';
+
+const results = [];
+window.e2e = { results, done: false };
+
+
+// Records one check.
+function check (name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  const li = document.createElement('li');
+  li.className = ok ? 'good' : 'bad';
+  li.textContent = `${ok ? 'ok  ' : 'FAIL'}  ${name}` +
+    (detail ? `  (${detail})` : '');
+  document.getElementById('results').append(li);
+}
+
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+
+/**
+ * Finds the Listener: a paired port, not the SDK's, that answers "status"
+ * with {"ev":"listener"}. Keeps reading it, collecting what it heard.
+ */
+async function findListener () {
+  for (const port of await navigator.serial.getPorts()) {
+    try {
+      await port.open({ baudRate: 115200 });
+    } catch {
+      continue;   // the SDK's hub, or busy
+    }
+    const heard = [];
+    const reader = port.readable.getReader();
+    let tail = '';
+    let me = null;
+    (async () => {
+      const decoder = new TextDecoder();
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          tail += decoder.decode(value, { stream: true });
+          const lines = tail.split('\n');
+          tail = lines.pop();
+          for (const line of lines) {
+            try {
+              const message = JSON.parse(line);
+              if (message.ev === 'listener') me = message;
+              if (message.ev === 'heard') heard.push(message);
+            } catch {
+              // a line cut short
+            }
+          }
+        }
+      } catch {
+        // unplugged
+      }
+    })();
+    const writer = port.writable.getWriter();
+    await writer.write(new TextEncoder().encode('status\n'));
+    writer.releaseLock();
+    for (let i = 0; i < 20 && !me; i++) await wait(50);
+    if (me) return { mac: me.mac, heard };
+    await reader.cancel();
+    reader.releaseLock();
+    await port.close();
+  }
+  return null;
+}
+
+
+async function main () {
+  const sm = new SceneMachine();
+  for (let i = 0; i < 100 && !sm.connected; i++) await wait(50);
+  check('the SDK found and connected to the hub by itself', sm.connected,
+    sm.connected ? `${sm.hub.chip}, ${sm.hub.usb}, ${sm.hub.mac}` :
+      `problem: ${sm.problem}`);
+  if (!sm.connected) return;
+
+  const listener = await findListener();
+  check('the Listener is among the paired ports', !!listener,
+    listener?.mac ?? 'pair it with serial-probe.html');
+  if (!listener) return;
+
+  sm.loadDevices([
+    { id: listener.mac, plugin: 'scenemachine', name: 'listener',
+      type: 'test', tags: ['e2e'] },
+    { id: '02:00:00:00:00:99', plugin: 'scenemachine', name: 'ghost',
+      type: 'test', tags: [] },
+  ]);
+
+  const color = Math.floor(Math.random() * 0xffffff)
+    .toString(16).padStart(6, '0');
+  listener.heard.length = 0;
+  sm.set({ name: 'listener' }, { effect: 'solid', color: `#${color}` });
+  for (let i = 0; i < 20; i++) {
+    if (listener.heard.some(h => h.line.includes(color))) break;
+    await wait(50);
+  }
+  const copies = listener.heard.filter(h => h.line.includes(color));
+  check('set() reached the Listener over the radio', copies.length > 0,
+    copies[0] ? `"${copies[0].line}", ${copies.length} copies` : '');
+  check('...from the hub\'s MAC', copies[0]?.from === sm.hub.mac,
+    copies[0]?.from);
+
+  const before = copies.length;
+  await wait(2500);   // two refreshes
+  const refreshed = listener.heard.filter(h => h.line.includes(color));
+  check('the refresh keeps sending the latest state',
+    refreshed.length > before, `${before} copies, then ${refreshed.length}`);
+
+  try {
+    const started = performance.now();
+    const result = await sm.setConfirmed({ name: 'listener' },
+      { locked: true });
+    check('setConfirmed() resolved on the Listener\'s ack',
+      result.confirmed.includes('listener'),
+      `${Math.round(performance.now() - started)} ms`);
+  } catch (error) {
+    check('setConfirmed() resolved on the Listener\'s ack', false,
+      error.message);
+  }
+
+  try {
+    await sm.setConfirmed({ name: 'ghost' }, { locked: true },
+      { timeoutMs: 1000 });
+    check('setConfirmed() on a missing device fails', false, 'it resolved');
+  } catch (error) {
+    check('setConfirmed() on a missing device fails, naming it',
+      error.missing?.[0] === 'ghost', error.message);
+  }
+
+}
+
+try {
+  await main();
+} catch (error) {
+  check('no unexpected errors', false, `${error.name}: ${error.message}`);
+}
+window.e2e.done = true;
+const failed = results.filter(r => !r.ok).length;
+const summary = document.getElementById('summary');
+summary.className = `status ${failed ? 'bad' : 'good'}`;
+summary.textContent = failed ? `${failed} failed` : 'All passed';
+</script>
+</body>
+</html>

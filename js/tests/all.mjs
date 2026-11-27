@@ -14,3 +14,5 @@ import './wire.test.mjs';
 import './core.test.mjs';
 import './room.test.mjs';
 import './plugin.test.mjs';
+import './hub.test.mjs';
+import './usb.test.mjs';

@@ -1,58 +1,69 @@
 <!doctype html>
-<!--
-  index.html: runs every SDK test in a browser.
-
-  Serve the repository's root with any static server, then open this page:
-    python3 -m http.server 8000
-    http://localhost:8000/js/tests/
-  It runs the same tests as `node js/tests/run.mjs` (the list is in all.mjs)
-  and shows each result on the page.
--->
+<!-- js/tests/index.html: the SDK's tests. The page explains itself. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scene Machine SDK tests</title>
+  <link rel="icon" href="../../assets/img/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="../../assets/img/favicon.png" type="image/png">
+  <link rel="stylesheet" href="../../assets/css/scenemachine.css">
   <style>
-    body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; }
-    .summary { font-size: 1.25rem; font-weight: 600; }
-    .pass { color: #1a7f37; }
-    .fail { color: #cf222e; }
-    .result { margin: 0.25rem 0; }
+    /* This page only: a failed check's details, under its test's name. */
     .failure {
-      margin-left: 1.5rem;
-      font-family: ui-monospace, monospace;
+      margin-left: 24px;
+      font: 13px/1.5 var(--mono);
       white-space: pre-wrap;
     }
   </style>
 </head>
 <body>
+<main>
   <h1>Scene Machine SDK tests</h1>
-  <p class="summary" id="summary">Running...</p>
-  <div id="results"></div>
-  <script type="module">
-    import './all.mjs';
-    import { run } from './runner.mjs';
+  <p class="intro">Every test of the SDK, run in this browser: the same
+    tests as <code>node js/tests/run.mjs</code> runs in a terminal, from
+    one list, <code>js/tests/all.mjs</code>.</p>
+  <section class="intro">
+    <h2>Running them yourself</h2>
+    <p>Serve the repository's root with any static server, then open
+      <code>/js/tests/</code>:</p>
+    <pre>python3 -m http.server 8000
+# then open http://localhost:8000/js/tests/</pre>
+    <p>Or, in a terminal, with Node 22 or later:</p>
+    <pre>node js/tests/run.mjs</pre>
+    <p>How the tests work, and how to add one, is in
+      <a href="../../CONTRIBUTING.md#tests">CONTRIBUTING.md</a>.</p>
+  </section>
+  <section class="card">
+    <p class="status wait" id="summary">Running...</p>
+  </section>
+  <section class="card">
+    <div id="results"></div>
+  </section>
+</main>
+<script type="module">
+  import './all.mjs';
+  import { run } from './runner.mjs';
 
-    const results = document.getElementById('results');
-    const summary = document.getElementById('summary');
+  const results = document.getElementById('results');
+  const summary = document.getElementById('summary');
 
-    const totals = await run(result => {
-      const row = document.createElement('div');
-      row.className = `result ${result.passed ? 'pass' : 'fail'}`;
-      row.textContent = `${result.passed ? '✓' : '✗'} ${result.name}`;
-      for (const failure of result.failures) {
-        const line = document.createElement('div');
-        line.className = 'failure';
-        line.textContent = failure;
-        row.append(line);
-      }
-      results.append(row);
-    });
+  const totals = await run(result => {
+    const row = document.createElement('div');
+    row.className = result.passed ? 'good' : 'bad';
+    row.textContent = `${result.passed ? '✓' : '✗'} ${result.name}`;
+    for (const failure of result.failures) {
+      const line = document.createElement('div');
+      line.className = 'failure';
+      line.textContent = failure;
+      row.append(line);
+    }
+    results.append(row);
+  });
 
-    summary.className = `summary ${totals.failed ? 'fail' : 'pass'}`;
-    summary.textContent = `${totals.passed} passed, ` +
-      `${totals.failed} failed (${totals.checks} checks)`;
-  </script>
+  summary.className = `status ${totals.failed ? 'bad' : 'good'}`;
+  summary.textContent = `${totals.passed} passed, ` +
+    `${totals.failed} failed (${totals.checks} checks)`;
+</script>
 </body>
 </html>

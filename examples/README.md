@@ -1,14 +1,14 @@
 # Examples
 
-> **Design: not built yet.** See the [roadmap](../ROADMAP.md).
+> **Partly built.** `01-connect/` works; the rest are planned. See the [roadmap](../ROADMAP.md).
 
-Small, single web pages, each showing one piece of the SDK working with real hardware. Each is one folder with an `index.html`, importing the SDK straight from [`../../js/`](../js/README.md), so it always runs the current code.
+Small, single web pages, each showing one piece of the SDK working with real hardware. Each is one folder with an `index.html`, importing the SDK straight from [`../../js/`](../js/README.md), so it always runs the current code. They share one stylesheet, [`assets/css/scenemachine.css`](../assets/css/scenemachine.css), so they look alike.
 
-Planned:
+The examples:
 
 | Example | Shows |
 |---|---|
-| `01-connect/` | connecting to a hub, and what happens when it's unplugged and plugged back in |
+| [`01-connect/`](01-connect/) | connecting to a hub, and what happens when it's unplugged, reloaded, or open in another tab (built) |
 | `02-set/` | color and effect controls for every device in range |
 | `03-add-devices/` | finding devices, making one blink, naming and tagging it |
 | `04-spooky-flash/` | a timed animation that returns the room to its resting look |
@@ -26,4 +26,4 @@ python3 -m http.server 8000
 
 They will also run live on the project's GitHub Pages site, which serves this repository as it is.
 
-You'll need Chrome or Edge on a laptop or Chromebook, or Chrome on Android, and a hub on USB.
+You'll need Chrome or Edge on a laptop, desktop or Chromebook, and a hub on USB ([flashing one](../arduino/README.md#building-the-hub)). Android joins with WebUSB in milestone 9.

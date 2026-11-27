@@ -1,0 +1,300 @@
+/*
+ * scenemachine.css: the shared look of this repository's web pages.
+ *
+ * The examples (examples/), the test runner (js/tests/) and the manual test
+ * pages (js/tests/manual/) all link this one file, so they look alike and
+ * are restyled in one place. The SDK itself (js/) never uses it: it has no
+ * UI of its own, and a page using the SDK styles itself however it likes.
+ *
+ * A few words:
+ * - Token: a named value, like --accent, set once at the top and used
+ *   everywhere below. Change a token and every page follows.
+ * - Dark mode: the tokens get darker values when the computer is set to
+ *   dark. A page can force one look with <html data-theme="light"> or
+ *   <html data-theme="dark">.
+ *
+ * Why plain class names (.card, .good, .log) and no framework? So a page
+ * stays readable on its own, with nothing to install or build, the same
+ * rule as the SDK's code (CONTRIBUTING.md).
+ *
+ * What's here: the page itself, the banner at its top, headings, text,
+ * lists and code blocks, .card, buttons
+ * (button.primary for the main one), tables of names and values, .log for
+ * scrolling monospace output, and the status colors .good, .bad and .wait.
+ */
+
+:root {
+  --bg: #f7f6f3;
+  --surface: #ffffff;
+  --fg: #1d1b18;
+  --muted: #6b665e;
+  --line: #e4e0d8;
+  --accent: #c7311a;   /* the logo's red (assets/img/logo.svg) */
+  --accent-fg: #ffffff;
+  --good: #1a7f37;
+  --bad: #b3261e;
+  --wait: #8a5a00;
+  --radius: 10px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141311;
+    --surface: #1d1c1a;
+    --fg: #ece9e4;
+    --muted: #a09a91;
+    --line: #34312d;
+    --accent: #f0705a;
+    --accent-fg: #1d1b18;
+    --good: #4ac26b;
+    --bad: #ff8a80;
+    --wait: #e3b341;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #141311;
+  --surface: #1d1c1a;
+  --fg: #ece9e4;
+  --muted: #a09a91;
+  --line: #34312d;
+  --accent: #f0705a;
+  --accent-fg: #1d1b18;
+  --good: #4ac26b;
+  --bad: #ff8a80;
+  --wait: #e3b341;
+  color-scheme: dark;
+}
+
+/* The page */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.5 var(--font);
+}
+
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 16px 32px;
+}
+
+/*
+ * The banner: the logo and the name, above every page's own content. It's
+ * drawn here, so a page needs no markup for it, and the logo's path is
+ * worked out from this file, so it works on a page at any depth. A page
+ * that doesn't want it can add <body class="no-banner">.
+ */
+body::before {
+  content: "Scene Machine SDK";
+  display: block;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px 16px 0 54px;
+  background: url("../img/logo.svg") no-repeat 16px 16px / 28px 28px;
+  line-height: 28px;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  color: var(--fg);
+}
+
+body.no-banner::before {
+  content: none;
+}
+
+/* Text */
+
+h1 {
+  font-size: 26px;
+  line-height: 1.2;
+  margin: 0 0 4px;
+}
+
+h2 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+
+p {
+  margin: 0 0 12px;
+}
+
+a {
+  color: var(--accent);
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+ul,
+ol {
+  margin: 0 0 12px;
+  padding-left: 24px;
+}
+
+li {
+  margin: 4px 0;
+}
+
+pre {
+  font: 13px/1.5 var(--mono);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 0 0 12px;
+  overflow-x: auto;
+}
+
+.muted,
+.intro {
+  color: var(--muted);
+}
+
+.intro {
+  margin-bottom: 24px;
+}
+
+/*
+ * An intro can be a whole section: what the page is for, what to try,
+ * why it exists. It stays plain text on the page, outside any card, so
+ * explanation and working parts never look alike. Its headings keep the
+ * normal text color, to stand out from the muted text under them.
+ */
+.intro h2 {
+  color: var(--fg);
+}
+
+.intro h2:not(:first-child) {
+  margin-top: 16px;
+}
+
+.intro > :last-child {
+  margin-bottom: 0;
+}
+
+section.intro {
+  margin-bottom: 24px;
+}
+
+/* Cards: a box for one part of a page */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.card > :last-child {
+  margin-bottom: 0;
+}
+
+.card h2:not(:first-child) {
+  margin-top: 16px;
+}
+
+/* Buttons */
+
+button {
+  font: inherit;
+  padding: 8px 16px;
+  margin: 0 8px 8px 0;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--muted);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button[hidden] {
+  display: none;
+}
+
+/* Tables of names and values */
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+td,
+th {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+td:first-child,
+th {
+  color: var(--muted);
+  width: 40%;
+  font-weight: normal;
+}
+
+/* Logs: scrolling monospace output */
+
+.log {
+  font: 13px/1.5 var(--mono);
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.log > * {
+  padding: 2px 0;
+}
+
+/* Status colors */
+
+.good {
+  color: var(--good);
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.wait {
+  color: var(--wait);
+}
+
+.status {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}

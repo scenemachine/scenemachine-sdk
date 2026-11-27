@@ -12,8 +12,9 @@
  *
  * The words it uses:
  * - The hub: the board on USB that reaches the devices. To the SDK it's a set
- *   of pipes (hub.espnow, ...); plugins send through them. It can be missing:
- *   states set before a hub connects are delivered when it does.
+ *   of pipes (hub.espnow, ...); plugins send through them. It can be missing
+ *   or unplugged (hub.connected false): states set meanwhile are delivered
+ *   when it connects.
  * - A state: what a device should look like now, as keys and values
  *   ({ effect: 'flame' }). Each new state replaces the device's whole
  *   previous one. fade (milliseconds to blend into it) belongs to the change
@@ -85,6 +86,19 @@ export class Room {
     }
   }
 
+  /**
+   * Tells the page the hub connected, went away or changed
+   * ("hub-changed"). On connecting, every latest state is sent at once,
+   * without waiting for the next refresh.
+   *
+   * @param {{connected: boolean, hub: object|null, problem: string|null}}
+   *   status
+   */
+  hubChanged (status) {
+    this.#events.emit('hub-changed', status);
+    if (status.connected) this.#refresh();
+  }
+
   // Stops the refresh loop. A stopped Room still sends states it's given.
   stop () {
     if (this.#timer !== null) this.#clock.clearTimeout(this.#timer);
@@ -140,7 +154,7 @@ export class Room {
    */
   set (filter = {}, values = {}) {
     const { seq, devices, fade, rest } = this.#prepare(filter, values);
-    if (!this.#hub) return;
+    if (!this.#hubReady()) return;
     for (const [plugin, group] of this.#byPlugin(devices)) {
       this.#apply(plugin, group, rest, { seq, filter, fade, confirm: false });
     }
@@ -160,7 +174,7 @@ export class Room {
     if (devices.length === 0) {
       throw missingError([], 'No devices match that filter');
     }
-    if (!this.#hub) {
+    if (!this.#hubReady()) {
       throw missingError(devices.map(d => d.name), 'No hub is connected');
     }
     const confirmedIds = new Set();
@@ -228,8 +242,13 @@ export class Room {
     Promise.resolve()
       .then(() => plugin.apply(this.#hub, devices, values,
         { ...options, clock: this.#clock }))
-      .catch(error => this.#error(error, `sending to ${devices.length} ` +
-        `device(s) through the "${plugin.constructor.id}" plugin`));
+      .catch(error => {
+        // The hub went away mid-send: "hub-changed" already says so, and
+        // the refresh delivers it once the hub is back.
+        if (error?.code === 'lost') return;
+        this.#error(error, `sending to ${devices.length} device(s) ` +
+          `through the "${plugin.constructor.id}" plugin`);
+      });
   }
 
   // Arranges the next refresh, unless refresh is off.
@@ -243,7 +262,7 @@ export class Room {
 
   // Re-sends every latest state, once per seq, with its original filter.
   #refresh () {
-    if (!this.#hub) return;
+    if (!this.#hubReady()) return;
     for (const { state, devices } of this.#registry.latestGroups()) {
       for (const [plugin, group] of this.#byPlugin(devices)) {
         if (!plugin.constructor.refresh) continue;
@@ -251,6 +270,12 @@ export class Room {
           { seq: state.seq, filter: state.filter, confirm: false });
       }
     }
+  }
+
+  // Whether there's a hub to send through. A hub without a connected
+  // property (the tests' FakeHub) is always there.
+  #hubReady () {
+    return this.#hub !== null && this.#hub.connected !== false;
   }
 
   // A device was heard from: it's online, with this signal strength.

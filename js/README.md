@@ -1,6 +1,6 @@
 # The JavaScript SDK
 
-> **Partly built.** This guide describes the SDK as it will be. Built so far, and tested against a fake hub: the wire format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, and the built-in plugin's sending and listening. Not yet: connecting to a real hub (`connect()`), pairing, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
+> **Partly built.** This guide describes the SDK as it will be. Built so far: the wire format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, and connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`). Not yet: WebUSB, pairing, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
 
 The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles and props, and other people's (KAUF and Govee bulbs, and whatever plugins add).
 
@@ -74,7 +74,7 @@ const sm = new SceneMachine();   // our own devices work out of the box
 
 sm.loadDevices(JSON.parse(localStorage.getItem('devices') || '[]'));
 sm.on('devices-changed', ({ list }) => localStorage.setItem('devices', JSON.stringify(list)));
-sm.on('hub-changed', ({ connected }) => statusLabel.textContent = connected ? 'Hub ready' : 'No hub');
+sm.on('hub-changed', ({ connected, problem }) => statusLabel.textContent = connected ? 'Hub ready' : problem);
 
 connectButton.onclick = () => sm.connect();   // the chooser; only needed the first time
 
@@ -82,6 +82,24 @@ sm.set({ type: 'strip' }, { effect: 'flame', color: '#ff3300', fade: 500 });
 ```
 
 After the first `connect()`, a page that reloads, or a hub that's unplugged and plugged back in, reconnects by itself.
+
+### Connecting
+
+The first time, `connect()` shows the browser's chooser, from a click. After that the SDK finds the hub by itself: when the page loads (in a fraction of a second), when the hub is plugged back in, and when another tab lets go of it. It opens each port the browser remembers for this page and keeps the first that answers like a hub, so a remembered candle or test board is never mistaken for one ([HUB.md](../docs/HUB.md#the-usb-link)).
+
+When there's no hub, `problem` says why, and so does `hub-changed`:
+
+| `problem` | Means | What the SDK does |
+|---|---|---|
+| `none` | No hub has been chosen yet, or none is plugged in | Waits for `connect()` or a plug-in |
+| `busy` | The hub is open in another tab or program | Tries again every 3 s, so closing the other tab hands it over |
+| `lost` | The hub was unplugged, or stopped working | Reconnects when it's plugged back in |
+| `not-a-hub` | The board picked in the chooser didn't answer like a hub | Waits for another `connect()` |
+| `no-answer` | The hub stopped answering, often because another program (a serial monitor) is reading its port | Lets go, and tries again every 3 s |
+| `cancelled` | The chooser was closed (only from `connect()`) | Nothing |
+| `no-usb` | This browser can't reach USB serial ports | Nothing; suggest Chrome or Edge on a computer |
+
+[examples/01-connect](../examples/01-connect/) shows each one, in plain words.
 
 ## Concepts
 
@@ -200,11 +218,12 @@ new SceneMachine({
 
 | Method | Returns | What it does |
 |---|---|---|
-| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webusb'`, `'webserial'`, or `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop, Chromebook or Android" before anyone clicks. |
-| `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to ESP32 boards that can be hubs) and opens the hub, over whichever of WebUSB and WebSerial suits this browser and hub. Must be called from a click. Rejects if the user cancels, or with `err.code = 'no-usb'` if the browser has neither. |
+| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 9; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
+| `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to ESP32 boards that can be hubs) and connects to the board picked, if it answers like a hub. Must be called from a click. Only needed once: after that the page reconnects by itself ([Connecting](#connecting)). Rejects with `err.code`: `cancelled`, `busy`, `not-a-hub`, `lost` or `no-usb`. |
 | `disconnect()` | `Promise<void>` | Closes the hub; stops reconnecting until `connect()` again. |
-| `connected` | `boolean` | Whether a hub is open. |
-| `hub` | `object \| null` | The hub's own report: `{ kind, board, usb, firmware, channel, name, room, url, via }`. `usb` is how the board connects (`otg`, `jtag` or `bridge`), which decides what it can do ([HUB.md](../docs/HUB.md#hub-boards)); `via` says which USB API is in use. |
+| `connected` | `boolean` | Whether a hub is connected and answering. |
+| `hub` | `object \| null` | The hub's own report ([HUB.md, "The report"](../docs/HUB.md#the-report)): `{ kind, protocol, firmware, chip, usb, mac, channel, queue, ... }`, plus `via`, the USB API in use. `usb` is how the board connects (`otg`, `jtag` or `bridge`), which decides what it can do ([HUB.md](../docs/HUB.md#hub-boards)). `null` while no hub is connected. |
+| `problem` | `string \| null` | Why there's no hub, as a code ([Connecting](#connecting)); `null` while one is connected. |
 | `setHubIdentity({ name, room, url })` | `Promise<object>` | Names the hub after its room: its room id on every hub, and on S2 and S3 hubs its USB name and plug-in landing page too. The hub restarts its USB and the SDK reconnects; resolves with the new `hub` (on other hubs, with `name` and `url` reported as unsupported). Rejects with `err.code = 'too-long'` for a name over 60 or a URL over 200 characters. |
 | `loadDevices(records)` | `void` | Replaces the device list with saved records (no event). |
 | `devices` | `object[]` | A copy of every device record, live fields included. |
@@ -225,7 +244,7 @@ new SceneMachine({
 
 | Event | Payload | When |
 |---|---|---|
-| `hub-changed` | `{ connected, hub }` | The hub connects, reconnects or goes away, or its report changes (including after `setHubIdentity()`). |
+| `hub-changed` | `{ connected, hub, problem }` | The hub connects, reconnects, goes away or restarts, or its report changes (including after `setHubIdentity()`). Also once when the page starts, after the first look for a hub, so a page always hears where things stand. |
 | `device-changed` | `{ device, changes }` | One device's live fields change: online, offline, signal, firmware, or what it `reported`. For updating the screen; nothing to save. |
 | `devices-changed` | `{ list }` | The room's device list changed: a device added, removed, renamed or retagged. Save `list`. |
 | `device-event` | `{ device, event, values }` | A device signalled that something happened (`solved`, `pressed`). Exactly once per happening. |
@@ -542,10 +561,10 @@ js/
     KaufPlugin.mjs
     GoveeLanPlugin.mjs
   internal/
-    UsbLink.mjs             picks WebSerial or WebUSB (choose()) and hides which
-    SerialLink.mjs          WebSerial
+  ✓ UsbLink.mjs             finds the hub and stays connected; choose() picks WebSerial (WebUSB later)
+  ✓ SerialLink.mjs          one open WebSerial port, as lines in and out
     WebUsbLink.mjs          WebUSB, the hub's vendor interface
-    Hub.mjs                 the hub protocol and its pipes
+  ✓ Hub.mjs                 the hub protocol: ids, pacing, the report, the espnow pipe
   ✓ Room.mjs                the core: everything SceneMachine does
   ✓ Registry.mjs            the device list, filters, latest states
   ✓ clock.mjs               the real clock (tests use a fake one)
@@ -561,11 +580,17 @@ js/
   ✓ core.test.mjs           the emitter, sequence numbers, the registry and filters
   ✓ room.test.mjs           set(), the refresh, the public class
   ✓ plugin.test.mjs         confirmed states, events and reports
+  ✓ hub.test.mjs            the hub protocol: probe, pacing, timeouts, restarts
+  ✓ usb.test.mjs            finding the hub, busy, lost, reconnecting, every problem code
+    manual/
+    ✓ serial-probe.html     logs what WebSerial really does, word for word
+    ✓ hub-e2e.html          the whole chain on a real hub and Listener
   ✓ helpers.mjs             a ready-made room with three devices
     fakes/
     ✓ FakeClock.mjs         a clock tests move by hand
     ✓ FakeHub.mjs           a hub that records what's sent and plays devices
-      (later)               fake navigator.serial and navigator.usb
+    ✓ FakeSerial.mjs        a fake navigator.serial, copying what Chrome does, with pretend boards
+      (later)               a fake navigator.usb
 ```
 
 The internals and their rules are in [ARCHITECTURE.md](../docs/ARCHITECTURE.md#under-the-hood).

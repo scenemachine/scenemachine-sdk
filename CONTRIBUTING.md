@@ -14,15 +14,24 @@ Thanks for helping. Scene Machine is a Rabbit Hole Recreation Services project, 
 - **Plain ES modules**, written to run in the browser exactly as committed: no build step, no transpiling.
 - **Zero runtime dependencies.** Tools for releases (generating `.d.ts` files) are fine; nothing a user has to install.
 - **One class per `.mjs` file**, named after the class (`SceneMachine.mjs`); other modules lowercase (`wire.mjs`). Importing a file has no side effects.
-- **Every file starts with a short, friendly introduction**: what the file is for, and the few words someone needs to follow it (what a "line" or a "filter" is), for anyone poking around before they've read the docs. A sentence or two per word, and a pointer to the doc with the full story.
+- **Every file starts with a short, friendly introduction** (a web page puts it on the page instead; see [Pages and their look](#pages-and-their-look)): what the file is for, and the few words someone needs to follow it (what a "line" or a "filter" is), for anyone poking around before they've read the docs. A sentence or two per word, and a pointer to the doc with the full story.
 - **Say why, when the structure isn't obvious.** If a newcomer might wonder "why is it built like this?", answer them in the introduction, as a question and a plain answer: "Why not just call `setTimeout()` like everyone else? Because of testing. ..." Put it after the file says what it is, so the reader knows what's being explained, and name the general idea if it has one ("often called injecting a clock") so they can look it up. A short paragraph, friendly, no jargon left undefined. `js/internal/clock.mjs` is the model.
 - **JSDoc on every class and public method**, with types, because that's where TypeScript users and editors get their types. Comments explain why, not what.
 - **Example code in comments goes under `@example`**, at the end of the JSDoc block, so editors show it as code. Plain text that isn't JavaScript (a shell command, a sample wire line) stays as text.
 - **One-line comments use `//`**, not `/** ... */`. Keep `/** */` for comments with several lines or with tags like `@param` and `@type`.
 - **Two blank lines before each top-level function**, counted from the top of its JSDoc comment, so the comment stays with its function.
-- **Lines are at most 80 characters**, code and comments alike, in `.mjs` and `.html` files. Wrap long calls one argument group per line, and split long messages with `+`. To check: `awk 'length > 80 { print FILENAME ":" FNR }' js/*.mjs js/*/*.mjs js/*/*/*.mjs js/*/*.html`.
+- **Lines are at most 80 characters**, code and comments alike, in `.mjs` and `.html` files. Wrap long calls one argument group per line, and split long messages with `+`. To check: `awk 'length > 80 { print FILENAME ":" FNR }' js/*.mjs js/*/*.mjs js/*/*/*.mjs js/*/*.html js/*/*/*.html examples/*/*.html assets/css/*.css`.
 - **No DOM, no globals, no UI** in the SDK. It talks to the page only through its methods and events.
 - **Classes take what they depend on** (the clock, the USB link) so tests can pass fakes. The public API never exposes those hooks; tests use fakes of the browser's own objects.
+
+## Pages and their look
+
+- **Every page in the repository links one stylesheet,** [`assets/css/scenemachine.css`](assets/css/scenemachine.css): the examples, the test runner and the manual test pages. Colors live there as tokens, with dark mode, so a change there restyles every page. Images go in `assets/img/`.
+- **Link it relatively** (`../../assets/css/scenemachine.css`), like every other link.
+- **Use its classes** (`.card`, `button.primary`, `.status` with `.good`, `.bad` or `.wait`, `.log`, `.intro`) before writing new styles. A page may add a small `<style>` for what's truly its own, using the tokens (`var(--line)`, `var(--mono)`).
+- **The SDK never uses it.** `js/` has no UI; a page that uses the SDK styles itself.
+- **A page explains itself on the page,** not in a comment: what it's for, what you need, what to try, and why it exists, in the same friendly words a file's introduction would use. Then it documents itself both ways, read in the browser or in the source. The explanation stays outside the cards, as plain text (`<p class="intro">`, or a whole `<section class="intro">` with its own headings), so it's always clear what's information and what's the working page. Its top comment is one line naming it.
+- The same 80-character lines, in `.css` too.
 
 ## Tests
 

@@ -14,6 +14,7 @@ The Arduino library for building Scene Machine devices and the hub on ESP32 boar
 - **Turn colors into its own LEDs:** a color (`ff8800`) or a white (`2700k`), scaled by `brightness`, mapped to however it's built: RGB, RGBW with a known white temperature, or warm and cool whites. Helpers in the library do the math (`rgbToRgbw()`, `kelvinToRgb()`); the device's LED layout is a setting in its sketch ([WIREFORMAT.md](../docs/WIREFORMAT.md#color-and-white)).
 - **Read positions** given as `50%` against its own LED count (`floor(percent × numLeds / 100)`, ranges half-open), and plain numbers as pixel indexes.
 - **Answer `ack=1`** with `ack=<seq>&name=<name>`.
+- **Shrug off lines it doesn't understand** on its USB serial port, `hub status` in particular: the SDK sends it to every board it may use, to find the hub ([HUB.md](../docs/HUB.md#the-usb-link)). A device may answer with an error line, or say nothing; it must not act on it.
 - **Send events** (`evt=solved&es=<n>`) when something happens, and resend each until the hub answers `got=<n>`: every 250 ms for 2 s, then every 2 s, keeping up to 8 in order ([WIREFORMAT.md](../docs/WIREFORMAT.md#lines-from-devices)).
 - **Send reports** (`rep=1&...`, all current values) whenever one changes, and again with each status message.
 - **Answer `who`** with its id, kind, board, firmware, and whether it's paired (and to whom).

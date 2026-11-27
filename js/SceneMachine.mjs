@@ -18,12 +18,17 @@
  * sm.set({ type: 'strip' }, { effect: 'flame', color: '#ff3300' });
  */
 
+import { Hub } from './internal/Hub.mjs';
 import { Room } from './internal/Room.mjs';
+import { UsbLink, choose } from './internal/UsbLink.mjs';
 import { realClock } from './internal/clock.mjs';
 import { SceneMachinePlugin } from './plugins/SceneMachinePlugin.mjs';
 
 export class SceneMachine {
   #room;
+  #hub;
+  #usb;
+  #lastStatus = '';
 
   /**
    * @param {object} [options]
@@ -37,16 +42,29 @@ export class SceneMachine {
    *   (from a later milestone)
    */
   constructor ({ plugins = [], refreshMs = 1000 } = {}) {
+    const clock = realClock;
+    const serial = globalThis.navigator?.serial ?? null;
+    this.#hub = new Hub({
+      clock,
+      onChange: restarted => this.#changed(restarted),
+      onTrouble: code => this.#usb.trouble(code),
+    });
+    this.#usb = new UsbLink({
+      serial, hub: this.#hub, clock, onChange: () => this.#changed(),
+    });
     this.#room = new Room({
-      clock: realClock,
+      hub: this.#hub,
+      clock,
       plugins: [new SceneMachinePlugin(), ...plugins],
       refreshMs,
     });
+    this.#usb.start();   // reconnects to a hub this page has used before
   }
 
   /**
    * Starts calling fn when an event happens: "hub-changed",
    * "device-changed", "devices-changed", "device-event" or "error".
+   * "hub-changed" gets { connected, hub, problem }.
    *
    * @param {string} event
    * @param {function(object): void} fn
@@ -140,23 +158,78 @@ export class SceneMachine {
     return this.#room.sleep(ms);
   }
 
-  // Whether a hub is connected. Always false until milestone 4.
+  // Whether a hub is connected and answering.
   get connected () {
-    return false;
+    return this.#usb.connected;
   }
 
-  // The hub's own report. Always null until milestone 4.
+  /**
+   * The hub's own report ({ chip, usb, mac, firmware, queue, ... },
+   * docs/HUB.md, "The report"), plus via, the USB API in use; or null
+   * while no hub is connected.
+   *
+   * @returns {object|null}
+   */
   get hub () {
-    return null;
+    const report = this.#hub.report;
+    return report ? { ...report, via: 'webserial' } : null;
   }
 
-  // Not built yet: milestone 4 (the USB link).
+  /**
+   * Why there's no hub, as a code (js/README.md, "Connecting"), or null
+   * while one is connected.
+   *
+   * @returns {string|null}
+   */
+  get problem () {
+    return this.#usb.problem;
+  }
+
+  /**
+   * Whether this browser can reach a hub at all, and how. A page can check
+   * before anyone clicks, and suggest another browser if not.
+   *
+   * @example
+   * if (!SceneMachine.support().usb) {
+   *   note.textContent = 'Use Chrome or Edge on a laptop or Chromebook.';
+   * }
+   *
+   * @returns {{usb: boolean, via: string|null}}
+   */
   static support () {
-    throw notYet('support', 4);
+    const via = choose(globalThis.navigator);
+    return { usb: via !== null, via };
   }
 
-  async connect () { throw notYet('connect', 4); }
-  async disconnect () { throw notYet('disconnect', 4); }
+  /**
+   * Shows the browser's chooser and connects to the hub picked. Call it
+   * from a click. Only needed once: after that the page reconnects by
+   * itself, on reload and when the hub is plugged back in.
+   *
+   * @example
+   * connectButton.onclick = async () => {
+   *   try {
+   *     await sm.connect();
+   *   } catch (error) {
+   *     if (error.code !== 'cancelled') status.textContent = error.message;
+   *   }
+   * };
+   *
+   * @returns {Promise<void>}
+   * @throws {Error} with code: cancelled, busy, not-a-hub, lost or no-usb
+   */
+  connect () {
+    return this.#usb.connect();
+  }
+
+  /**
+   * Closes the hub, and stops reconnecting until connect() is called again.
+   *
+   * @returns {Promise<void>}
+   */
+  disconnect () {
+    return this.#usb.disconnect();
+  }
   async setHubIdentity () { throw notYet('setHubIdentity', 6); }
   async discover () { throw notYet('discover', 6); }
   async identify () { throw notYet('identify', 6); }
@@ -165,6 +238,19 @@ export class SceneMachine {
   async removeDevice () { throw notYet('removeDevice', 6); }
   async checkFirmware () { throw notYet('checkFirmware', 8); }
   async updateFirmware () { throw notYet('updateFirmware', 8); }
+
+  // Fires "hub-changed", once per real change. A hub that restarted counts
+  // as a change even if nothing else did.
+  #changed (restarted = false) {
+    const status = {
+      connected: this.connected, hub: this.hub, problem: this.problem,
+    };
+    const { uptime, dropped, ...steady } = status.hub ?? {};
+    const key = JSON.stringify([status.connected, status.problem, steady]);
+    if (key === this.#lastStatus && !restarted) return;
+    this.#lastStatus = key;
+    this.#room.hubChanged(status);
+  }
 }
 
 

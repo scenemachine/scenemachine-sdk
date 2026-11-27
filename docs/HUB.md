@@ -150,7 +150,7 @@ While nobody is on USB, the hub keeps running: the radio carries on, writes to U
 
 ### Notes for the USB link
 
-- **DTR and RTS restart ESP32 boards.** The flashing tools restart a board by setting RTS on and DTR off. A program that opens the port with both on and leaves them alone is safe. Switching them off one at a time passes through "RTS on, DTR off", and the hub restarts. The SDK must never change them.
+- **DTR and RTS restart ESP32 boards.** The flashing tools restart a board by setting RTS on and DTR off. A program that opens the port with both on and leaves them alone is safe: Chrome's `open()` restarted none of our boards ([What WebSerial actually does](#what-webserial-actually-does)). Switching them off one at a time passes through "RTS on, DTR off", and the hub restarts. The SDK never changes them.
 - **The esp32 core's driver for the built-in USB port** (S3, C3 and C6, core 3.3) can hold back the last line written after the port reopens, until something else is written. The hub nudges the port every 5 ms to work around it.
 - **The hub talks at 115200 baud.** Boards with a built-in USB port ignore the baud rate; boards with a USB-to-serial chip need it to match.
 
@@ -169,14 +169,38 @@ The SDK reaches the hub over WebSerial or WebUSB, behind one internal interface 
 
 The rule lives in one function (`UsbLink.choose()`), so it can change as real devices are tested, with no change to the API.
 
-**One chooser, never two.** On a browser with both APIs, `connect()` opens the WebUSB chooser filtered to hubs with our vendor interface. If the user cancels and WebSerial exists, the next `connect()` opens the WebSerial chooser.
+**One chooser, never two** (milestone 9, with WebUSB). On a browser with both APIs, `connect()` opens the WebUSB chooser filtered to hubs with our vendor interface. If the user cancels and WebSerial exists, the next `connect()` opens the WebSerial chooser.
 
 **The rest:**
 
 - **Chooser filters:** one list, covering every kind of hub: Espressif's vendor id `0x303A` (S3, C3, C6), and the USB-to-serial chips on original ESP32 boards (Silicon Labs `0x10C4`, WCH `0x1A86`, FTDI `0x0403`). Later, our own product id for S3 hubs. For WebUSB, the vendor interface's class. The filter only narrows the list: the SDK confirms it's a hub from the hub's own `hub status` reply, and closes anything that doesn't answer like one.
-- **Reconnect:** on start and on plug-in, check both `navigator.usb.getDevices()` and `navigator.serial.getPorts()` for a hub this browser already has permission for. Match by vendor, product and serial number (`getInfo()` on WebSerial), never `ports[0]`. A hub seen on both APIs is one hub, matched by serial number, and opened once. Ignore a plug-in event while a hub is already open.
-- **Reading:** `decoder.decode(value, { stream: true })`, split on `\n`, and keep the unfinished tail for the next chunk.
+- **Reconnect** (WebSerial, milestone 4): when the page starts, and when a port is plugged in, the SDK opens each port this browser already has permission for and asks `hub status`. It keeps the first one that answers like a hub and closes the rest. Why open them all? WebSerial can't tell boards apart before opening them: every C3, C6 and S3 on its built-in port reports the same vendor and product ids, and there's no serial number. And the browser may remember boards that aren't hubs at all, like a candle you flashed, or a board on the desk being charged. A plug-in event while a hub is already open is ignored. (WebUSB, in milestone 9, will add its own devices to the same search.)
+- **Reading:** `decoder.decode(value, { stream: true })`, split on `\n`, drop a trailing `\r`, and keep the unfinished tail for the next chunk.
+- **Ignore everything before the first answer.** After opening, every line that arrives before the hub's answer to the SDK's own `hub status` is old news (below), and is dropped.
 - **Teardown** on disconnect or error: cancel the reader, release both stream locks, close the port. Then fire `hub-changed` with `connected: false` and wait for a replug.
+
+### What WebSerial actually does
+
+Found by trying it (Chrome 157 on macOS, 2026-11-27, with the diagnostic page `js/tests/manual/serial-probe.html`), and copied by the SDK's fake (`js/tests/fakes/FakeSerial.mjs`), so the unit tests test the real thing:
+
+| What happens | What WebSerial does | What the SDK does |
+|---|---|---|
+| The chooser is closed without a pick | `requestPort()` rejects: `NotFoundError: Failed to execute 'requestPort' on 'Serial': No port selected by the user.` | `connect()` rejects with `cancelled` |
+| The port is open in another tab | `open()` rejects at once: `NetworkError: Failed to execute 'open' on 'SerialPort': Failed to open serial port.` | `busy`, and tries again every 3 s |
+| That other tab is closed | the port frees up about 5 s later | the busy retry picks it up |
+| That other tab is reloaded | the port is free at once | |
+| The port is open in another program (on a Mac) | `open()` succeeds anyway, and the two programs steal each other's bytes | can't be seen directly; answers go missing, which the SDK reports |
+| The hub is unplugged while open | `read()` rejects: `NetworkError: The device has been lost.`; a `disconnect` event fires; `port.connected` turns false | `lost` |
+| A remembered port's board is unplugged | `getPorts()` leaves it out until it's plugged back in; the permission stays | |
+| It's plugged back in | a `connect` event with a **new** `SerialPort` object. The old one is dead for good: opening it fails with the same `Failed to open serial port.` as a busy port | uses the new port; a failed `open()` on a port whose `connected` is false is a dead object, not `busy` |
+| A port is opened | no board restarted: not the S3, C3 or C6 on their built-in ports, nor an original ESP32 on a CH340. Chrome leaves DTR and RTS alone. | never calls `setSignals()` |
+| A port is opened on a board with a built-in USB port | lines the hub wrote while nobody listened come out first: radio lines from minutes ago, and its start-up report, the first one often cut short | ignores everything before its own `hub status` answer |
+| The same, on a USB-to-serial chip | nothing old: the chip drops what nobody reads | |
+| `getInfo()` | only `usbVendorId` and `usbProductId`; the four built-in-port boards were identical | asks each board what it is |
+| A non-hub board (the Listener) is asked `hub status` | it answers `{"ev":"error","error":"unknown command"}`, ending its line with `\r\n` | not a hub: closed |
+| The first `requestPort()` on a Mac | macOS may ask whether the app may use Bluetooth (WebSerial also lists Bluetooth serial ports); the chooser can fail until it's answered | nothing; a page's help can mention it |
+
+People can see and remove a page's remembered ports in Chrome's site information (the icon left of the address), under each "Serial port".
 
 ## A name of its own on USB
 
@@ -265,4 +289,5 @@ The page passes the whole name; the SDK adds no prefix of its own, so other proj
 - **A real USB product id** from Espressif's free program, so the chooser lists only Scene Machine hubs.
 - **The landing URL's shape** for scenemachine.app (`/r/{room}`, or a link that also signs the operator in), and whether Chrome on Android shows the notification at all.
 - **Windows and the rename:** how stale the cached name gets, and whether a fresh USB serial number per rename is worth it (it would cost the browser's remembered permission).
+- **A Chrome crash, seen once.** Chrome 158 on macOS quit (an internal check failed on its I/O thread, with its USB plug-in watcher running) when the example page was reloaded just after its hub was unplugged, at the end of a session of heavy plugging and unplugging: a USB hub with four boards pulled at once, boards plugged back one by one, `disconnect()` and `connect()`. Two careful repeats didn't crash. A web page shouldn't be able to crash the browser, so this is Chrome's bug; if it happens again, the crash dump Chrome keeps is worth sending to the Chrome team, and the steps worth narrowing down in case the SDK can avoid them.
 - **The ESP-NOW channel when the hub is on Wi-Fi** ([ARCHITECTURE.md](ARCHITECTURE.md#open-questions)).

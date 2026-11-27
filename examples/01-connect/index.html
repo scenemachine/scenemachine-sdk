@@ -1,0 +1,151 @@
+<!doctype html>
+<!-- 01-connect: connecting to a hub. The page explains itself. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to a Hub</title>
+<link rel="icon" href="../../assets/img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="../../assets/css/scenemachine.css">
+</head>
+<body>
+<main>
+  <h1>Connect to a hub</h1>
+  <p class="intro">Plug a Scene Machine hub into this device's USB, open
+    this page in Chrome or Edge, and press Connect. After the first time,
+    this page finds the hub by itself.</p>
+
+  <section class="intro">
+    <h2>Try this</h2>
+    <ul>
+      <li><strong>Reload the page.</strong> It reconnects without asking.</li>
+      <li><strong>Unplug the hub</strong>, then plug it back in. The page
+        says so, then reconnects by itself.</li>
+      <li><strong>Open this page in a second tab.</strong> With one hub,
+        the second tab says the hub is busy, and takes it over a few
+        seconds after you close the first.</li>
+    </ul>
+    <h2>How it works</h2>
+    <p>Everything here is one <code>SceneMachine</code>, its
+      <code>connect()</code> method, and its <code>hub-changed</code>
+      event, which says <code>{ connected, hub, problem }</code>. The page
+      only turns each problem into words. The SDK guide explains them all,
+      under <a href="../../js/README.md#connecting">Connecting</a>, and
+      this page's source shows the rest.</p>
+  </section>
+
+  <section class="card">
+    <p id="status" class="status wait">Looking for a hub...</p>
+    <p id="advice" class="muted"></p>
+    <button id="connect" class="primary">Connect</button>
+    <button id="disconnect" hidden>Disconnect</button>
+  </section>
+
+  <section class="card">
+    <h2>The hub</h2>
+    <table id="report"></table>
+    <p id="no-hub" class="muted">No hub connected</p>
+  </section>
+
+  <section class="card">
+    <h2>hub-changed events</h2>
+    <div id="log" class="log"></div>
+  </section>
+</main>
+
+<script type="module">
+import { SceneMachine } from '../../js/index.mjs';
+
+// What each problem means, in words a person in the room can act on.
+const PROBLEMS = {
+  'none': ['No hub yet',
+    'Plug in the hub and press Connect to choose it.'],
+  'busy': ['The hub is open somewhere else',
+    'Close the other tab using it. This page will take over by itself.'],
+  'lost': ['The hub was unplugged',
+    'Plug it back in. This page will reconnect by itself.'],
+  'not-a-hub': ['That isn\'t a hub',
+    'The board you chose didn\'t answer like a Scene Machine hub. ' +
+    'Press Connect and choose another.'],
+  'no-answer': ['The hub stopped answering',
+    'Is a serial monitor or another program reading its port? ' +
+    'Close it, and this page will reconnect.'],
+  'no-usb': ['This browser can\'t reach USB',
+    'Use Chrome or Edge on a laptop, desktop or Chromebook.'],
+};
+
+const $ = id => document.getElementById(id);
+
+if (!SceneMachine.support().usb) {
+  const status = { connected: false, hub: null, problem: 'no-usb' };
+  show(status);
+  log(status);
+} else {
+  const sm = new SceneMachine();
+
+  sm.on('hub-changed', status => {
+    show(status);
+    log(status);
+  });
+
+  $('connect').onclick = async () => {
+    try {
+      await sm.connect();
+    } catch (error) {
+      // Closing the chooser isn't worth a message; everything else is
+      // already on screen through hub-changed.
+      if (error.code !== 'cancelled') console.warn(error);
+    }
+  };
+  $('disconnect').onclick = () => sm.disconnect();
+}
+
+
+// Shows where things stand.
+function show ({ connected, hub, problem }) {
+  const status = $('status');
+  if (connected) {
+    status.textContent = 'Connected';
+    status.className = 'status good';
+    $('advice').textContent = 'Now try the things above.';
+  } else {
+    const [title, advice] = PROBLEMS[problem] ?? ['Not connected', ''];
+    status.textContent = title;
+    status.className = 'status ' +
+      (problem === 'lost' || problem === 'busy' ? 'wait' : 'bad');
+    $('advice').textContent = advice;
+  }
+  $('connect').hidden = connected || problem === 'no-usb';
+  $('disconnect').hidden = !connected;
+
+  $('no-hub').hidden = !!hub;
+  const rows = hub ? [
+    ['Chip', hub.chip], ['USB', `${hub.usb} (via ${hub.via})`],
+    ['Radio MAC', hub.mac], ['Channel', hub.channel],
+    ['Firmware', hub.firmware], ['Queue', hub.queue],
+    ['Running for', `${Math.round(hub.uptime / 1000)} s`],
+  ] : [];
+  $('report').replaceChildren(...rows.map(([name, value]) => {
+    const tr = document.createElement('tr');
+    for (const text of [name, value]) {
+      const td = document.createElement('td');
+      td.textContent = text;
+      tr.append(td);
+    }
+    return tr;
+  }));
+}
+
+
+// Adds one event to the log, newest first.
+function log ({ connected, problem, hub }) {
+  const line = document.createElement('div');
+  const time = new Date().toLocaleTimeString();
+  line.textContent = `${time}  connected: ${connected}, problem: ` +
+    `${problem}${hub ? `, ${hub.chip} ${hub.mac}` : ''}`;
+  $('log').prepend(line);
+}
+</script>
+</body>
+</html>

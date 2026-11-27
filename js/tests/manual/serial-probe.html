@@ -1,0 +1,262 @@
+<!doctype html>
+<!-- serial-probe.html: a WebSerial diagnostic page. It explains itself. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebSerial Probe</title>
+<link rel="icon" href="../../../assets/img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="../../../assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="../../../assets/css/scenemachine.css">
+<style>
+  /* This page only: one row per port, and a dense log. */
+  #ports > div { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  #ports button { padding: 4px 10px; margin: 4px 4px 0 0; font-size: 14px; }
+  #log { max-height: none; font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+<h1>WebSerial probe</h1>
+<p class="intro">A diagnostic page for developers. It logs, word for word,
+  everything this browser's WebSerial does: the ports it remembers, and
+  what happens when one is opened, read, closed, unplugged, or already
+  open somewhere else, with every error's name and message.</p>
+<p class="muted">This tab started <span id="started"></span>.</p>
+<section class="intro">
+<h2>Why this page exists</h2>
+<p>The SDK's tests use a pretend WebSerial
+  (<code>js/tests/fakes/FakeSerial.mjs</code>), and it has to behave the
+  way the real one does, errors and all, or the tests would be testing a
+  make-believe browser. This page is how we find out what the real one
+  does. The findings are in
+  <a href="../../../docs/HUB.md#what-webserial-actually-does">HUB.md</a>.</p>
+<h2>Driving it from the console</h2>
+<p>Every button is also on <code>window.probe</code>:</p>
+<pre>probe.list()                    // the remembered ports
+probe.pair()                    // the chooser (needs a click first)
+probe.open(i), probe.close(i)   // port number i, as listed above
+probe.send(i, 'hub id=1 status')
+probe.forget(i)                 // drop the permission
+probe.log                       // everything logged, as objects</pre>
+</section>
+<p>
+  <button id="pair">Pair a port...</button>
+  <button id="list">List remembered ports</button>
+  <button id="clear">Clear log</button>
+</p>
+<section class="card">
+<div id="ports"></div>
+</section>
+<h2>Log</h2>
+<section class="card">
+<div id="log" class="log"></div>
+</section>
+</main>
+
+<script type="module">
+const tab = Math.random().toString(36).slice(2, 6);
+const t0 = performance.now();
+const ports = [];          // every port this page has seen, by index
+const open = new Map();    // index -> { reader, tail }
+const log = [];
+document.getElementById('started').textContent =
+  `${new Date().toLocaleTimeString()} (tab ${tab})`;
+
+
+// Adds one entry to the log, on the page and in probe.log.
+function note (kind, text) {
+  const ms = Math.round(performance.now() - t0);
+  log.push({ ms, kind, text });
+  const div = document.createElement('div');
+  div.className = { error: 'bad', event: 'wait' }[kind] ?? '';
+  div.textContent = `${String(ms).padStart(7)} ms  ${text}`;
+  document.getElementById('log').prepend(div);
+}
+
+
+// An error, as exactly as the browser gave it.
+function describe (error) {
+  return `${error?.name}: ${error?.message}`;
+}
+
+
+// The index of a port, adding it if it's new.
+function indexOf (port) {
+  let i = ports.indexOf(port);
+  if (i < 0) {
+    ports.push(port);
+    i = ports.length - 1;
+  }
+  return i;
+}
+
+
+function info (port) {
+  const { usbVendorId, usbProductId } = port.getInfo();
+  const hex = n => n === undefined ? '?' :
+    '0x' + n.toString(16).padStart(4, '0');
+  return `vendor ${hex(usbVendorId)} product ${hex(usbProductId)}` +
+    (port.connected === undefined ? '' : `, connected ${port.connected}`);
+}
+
+
+function render () {
+  const box = document.getElementById('ports');
+  box.innerHTML = '';
+  ports.forEach((port, i) => {
+    const div = document.createElement('div');
+    div.textContent = `#${i}  ${info(port)}  ${open.has(i) ? '(open)' : ''} `;
+    for (const [label, fn] of [
+      ['Open', () => probe.open(i)],
+      ['Send hub status', () => probe.send(i, `hub id=${i + 1} status`)],
+      ['Close', () => probe.close(i)],
+      ['Forget', () => probe.forget(i)],
+    ]) {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.onclick = fn;
+      div.append(button);
+    }
+    box.append(div);
+  });
+}
+
+
+// Reads from an open port until it ends, logging every line.
+async function readLoop (i) {
+  const state = open.get(i);
+  const decoder = new TextDecoder();
+  try {
+    while (true) {
+      const { value, done } = await state.reader.read();
+      if (done) {
+        note('event', `#${i} read: done`);
+        break;
+      }
+      state.tail += decoder.decode(value, { stream: true });
+      const lines = state.tail.split('\n');
+      state.tail = lines.pop();
+      for (const line of lines) note('', `#${i} <- ${line}`);
+    }
+  } catch (error) {
+    note('error', `#${i} read threw ${describe(error)}`);
+  } finally {
+    try {
+      state.reader.releaseLock();
+    } catch (error) {
+      note('error', `#${i} releaseLock threw ${describe(error)}`);
+    }
+  }
+}
+
+
+const probe = {
+  log,
+
+  async list () {
+    try {
+      const found = await navigator.serial.getPorts();
+      note('', `getPorts() -> ${found.length} port(s)`);
+      for (const port of found) note('', `  #${indexOf(port)} ${info(port)}`);
+    } catch (error) {
+      note('error', `getPorts threw ${describe(error)}`);
+    }
+    render();
+  },
+
+  async pair () {
+    try {
+      const port = await navigator.serial.requestPort({ filters: [
+        { usbVendorId: 0x303A }, { usbVendorId: 0x10C4 },
+        { usbVendorId: 0x1A86 }, { usbVendorId: 0x0403 },
+      ] });
+      note('', `requestPort -> #${indexOf(port)} ${info(port)}`);
+    } catch (error) {
+      note('error', `requestPort threw ${describe(error)}`);
+    }
+    render();
+  },
+
+  async open (i) {
+    const port = ports[i];
+    const start = performance.now();
+    try {
+      await port.open({ baudRate: 115200 });
+      note('', `#${i} open() ok in ` +
+        `${Math.round(performance.now() - start)} ms`);
+      open.set(i, { reader: port.readable.getReader(), tail: '' });
+      readLoop(i);
+    } catch (error) {
+      note('error', `#${i} open() threw ${describe(error)} after ` +
+        `${Math.round(performance.now() - start)} ms`);
+    }
+    render();
+  },
+
+  async send (i, line) {
+    const port = ports[i];
+    try {
+      const writer = port.writable.getWriter();
+      await writer.write(new TextEncoder().encode(line + '\n'));
+      writer.releaseLock();
+      note('', `#${i} -> ${line}`);
+    } catch (error) {
+      note('error', `#${i} write threw ${describe(error)}`);
+    }
+  },
+
+  async close (i) {
+    const port = ports[i];
+    const state = open.get(i);
+    try {
+      if (state) await state.reader.cancel();
+    } catch (error) {
+      note('error', `#${i} reader.cancel threw ${describe(error)}`);
+    }
+    open.delete(i);
+    try {
+      await port.close();
+      note('', `#${i} close() ok`);
+    } catch (error) {
+      note('error', `#${i} close() threw ${describe(error)}`);
+    }
+    render();
+  },
+
+  async forget (i) {
+    try {
+      await ports[i].forget();
+      note('', `#${i} forget() ok`);
+    } catch (error) {
+      note('error', `#${i} forget() threw ${describe(error)}`);
+    }
+    render();
+  },
+};
+window.probe = probe;
+
+if (!('serial' in navigator)) {
+  note('error', 'This browser has no navigator.serial');
+} else {
+  navigator.serial.addEventListener('connect', event => {
+    note('event', `connect event: #${indexOf(event.target)} ` +
+      info(event.target));
+    render();
+  });
+  navigator.serial.addEventListener('disconnect', event => {
+    note('event', `disconnect event: #${indexOf(event.target)} ` +
+      info(event.target));
+    render();
+  });
+  document.getElementById('pair').onclick = () => probe.pair();
+  document.getElementById('list').onclick = () => probe.list();
+  document.getElementById('clear').onclick = () => {
+    log.length = 0;
+    document.getElementById('log').innerHTML = '';
+  };
+  probe.list();
+}
+</script>
+</body>
+</html>

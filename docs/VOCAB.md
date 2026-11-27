@@ -13,6 +13,7 @@ What each word means in these docs. When a word here is used elsewhere, it means
 - **Plugin:** a class that teaches the SDK one family of devices (our own, Govee, KAUF, ...): how to find them, send them a state and hear back from them ([Writing a plugin](../js/README.md#writing-a-plugin)).
 - **Pipe:** one of the four ways a plugin reaches hardware through the hub: `espnow`, `serial`, `http`, `udp` ([HUB.md](HUB.md#the-four-pipes)).
 - **Request** and **answer:** a request is one text line the SDK sends the hub over USB (`espnow id=7 * seq=...`); the answer is the one JSON line the hub sends back when it's done, with the same id ([HUB.md](HUB.md#one-answer-for-every-request)).
+- **Problem:** why a page has no hub right now, as a short code: `none`, `busy`, `lost`, `not-a-hub`, `no-answer`, `cancelled`, `no-usb` ([js/README.md](../js/README.md#connecting)).
 - **Hub report:** the JSON line where the hub says what it is and how it's doing: its chip, how it reaches USB, its MAC and channel, its queue size ([HUB.md](HUB.md#the-report)). Not to be confused with a device's `rep=1` report.
 - **SDK:** this project's code: the JavaScript SDK in `js/`, the Arduino SDK in `arduino/`, and the hub firmware.
 

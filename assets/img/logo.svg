@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Scene Machine">
+  <g fill="#c7311a">
+    <path fill-rule="evenodd" d="M32 0.6a31.4 31.4 0 1 0 0.01 0zM32 3.2a28.8 28.8 0 1 1 -0.01 0z"/>
+    <path d="M23.8 17.6 L45 14 L45 41 L42 41 L42 22.4 L26.9 25.4 L26.9 45 L23.8 45 Z"/>
+    <ellipse cx="20.6" cy="44.4" rx="6.6" ry="5.1" transform="rotate(-18 20.6 44.4)"/>
+    <ellipse cx="39" cy="40.8" rx="6.4" ry="5.1" transform="rotate(-18 39 40.8)"/>
+  </g>
+</svg>
