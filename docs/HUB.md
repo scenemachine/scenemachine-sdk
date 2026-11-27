@@ -1,10 +1,10 @@
 # The hub
 
-> **Design: not built yet.** See the [roadmap](../ROADMAP.md).
+> **Partly built.** The firmware and its radio pipe are in [arduino/examples/Hub/](../arduino/examples/Hub/). The other pipes, the hub's identity and the USB link are still design. See the [roadmap](../ROADMAP.md).
 
 The hub is a small ESP32 board on the browser's USB. It's how a web page reaches everything in the room: our devices by ESP-NOW radio, wired devices by serial, and other brands' devices on the local network. It stays thin: the page decides what to send, and the hub just carries it ([ARCHITECTURE.md](ARCHITECTURE.md), decisions 6 and 7).
 
-Its firmware will be an example sketch in the [Arduino library](../arduino/README.md) (`arduino/examples/Hub/`), so anyone can build and flash their own. We recommend a Seeed XIAO ESP32-S3 with an external antenna, held upright ([ARCHITECTURE.md, "Hardware"](ARCHITECTURE.md#hardware)), but any ESP32 board can be a hub. The software adapts to what the board can do (below).
+Its firmware is an example sketch in the [Arduino library](../arduino/README.md) (`arduino/examples/Hub/`), so anyone can build and flash their own. It isn't a cut-down example: it's the real hub firmware, the same on every hub. We recommend a Seeed XIAO ESP32-S3 with an external antenna, held upright ([ARCHITECTURE.md, "Hardware"](ARCHITECTURE.md#hardware)), but any ESP32 board can be a hub. The software adapts to what the board can do (below).
 
 ## Hub boards
 
@@ -31,7 +31,7 @@ Each release of the hub firmware and the JS SDK is checked on one board of each 
 | Seeed XIAO ESP32-C6 | fixed USB-serial; the future Zigbee hub |
 | An original ESP32 DevKit with a CP2102, and one with a CH340 | USB-to-serial bridges, with other vendor ids |
 
-On each: connect, reconnect after a replug and a reload, `setHubIdentity()` (with the name either shown or correctly reported as unsupported), a broadcast reaching a device, and flashing from the browser.
+On each: the firmware checks in `arduino/tests/hub_test.py` with the board as the hub, including a replug on its own power ([arduino/README.md](../arduino/README.md#testing)); then, from the browser, connect, reconnect after a replug and a reload, `setHubIdentity()` (with the name either shown or correctly reported as unsupported), a broadcast reaching a device, and flashing from the browser.
 
 ## The four pipes
 
@@ -46,32 +46,113 @@ To a plugin, the hub is four pipes ([Writing a plugin](../js/README.md#the-hubs-
 
 The network pipes need the hub on Wi-Fi. Without it they answer with `no-lan`, and the radio and serial pipes still work.
 
-## The USB protocol (draft)
+## The USB protocol
 
-The browser and the hub exchange lines over USB. One line per request goes out, prefixed by its pipe; one JSON line per event comes back. Requests that expect an answer carry an `id`.
+The browser and the hub exchange lines over USB. Requests go down as plain text, one line each, so you can drive a hub by hand from the Arduino Serial Monitor (115200 baud, newline). Everything coming back is one JSON line per event.
+
+> **Built so far** (milestone 3): `hub status` and the `espnow` pipe. The other pipes, and the `hub` lines for its identity, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
 
 ```
-→ espnow * seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200
-→ espnow 02:00:00:00:00:01 seq=1043&toName=vault-lock&ack=1&locked=0
-→ udp 192.168.1.40:4003 {"msg":{"cmd":"turn","data":{"value":1}}}
-→ http id=7 GET http://192.168.1.50/sm/status
-→ hub status
-→ hub name=Scene Machine - Choshu North
-→ hub room=choshu-north
-→ hub url=https://scenemachine.app/r/choshu-north
-→ hub restart-usb
+→ hub id=1 status
+→ espnow id=2 * seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200
+→ espnow id=3 02:00:00:00:00:01 seq=1043&toName=vault-lock&ack=1&locked=0
 
+← {"ev":"hub","id":1,"kind":"hub","protocol":1,"firmware":"0.1.0","chip":"esp32s3",
+    "usb":"jtag","mac":"02:00:00:00:00:0A","channel":1,"queue":8,"radio":true,
+    "dropped":0,"uptime":81234}
+← {"ev":"sent","id":3,"ok":true}
+← {"ev":"sent","id":2}
 ← {"ev":"espnow","from":"02:00:00:00:00:01","rssi":-71,"line":"ack=1043&name=vault-lock"}
-← {"ev":"http","id":7,"status":200,"body":"{...}"}
-← {"ev":"hub","kind":"hub","board":"xiao-s3","usb":"otg","firmware":"1.5.0","channel":6,
-    "name":"Scene Machine - Choshu North","room":"choshu-north","url":"https://scenemachine.app/r/choshu-north"}
+
+later:
+→ udp id=4 192.168.1.40:4003 {"msg":{"cmd":"turn","data":{"value":1}}}
+→ http id=5 GET http://192.168.1.50/sm/status
+→ hub id=6 name=Scene Machine - Choshu North
+→ hub id=7 room=choshu-north
+→ hub id=8 url=https://scenemachine.app/r/choshu-north
+→ hub id=9 restart-usb
+← {"ev":"http","id":5,"status":200,"body":"{...}"}
 ```
 
-- `hub` lines are for the hub itself. `name`, `room` and `url` are saved in its flash and take effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)). Unlike device lines, their values may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio.
-- `*` means broadcast. The line after the address is passed on untouched: the hub never parses device lines.
-- Lines from devices (acks, events, reports) come up the same way, untouched, with the sender's MAC and signal strength. Answering an event (`got=`) is the SDK's job, not the hub's, so the hub stays thin.
-- The hub sends each broadcast 5 times, 8 ms apart, and never lets a new line cut off an earlier one's repeats (a bug in an earlier version).
-- It reports `ready` and `queue full`, so the SDK paces its writes on what the hub can actually take.
+### Requests
+
+- **A request is `<pipe> id=<n> <the rest>`.** The pipe says what it's for: `hub` for the hub itself, `espnow` for the radio. The id is a whole number of up to 12 digits, chosen by the SDK. It's separate from any `seq` in the line, because the hub never reads device lines, a confirmed state resends the same `seq` many times, and `got=` lines and the other pipes have no `seq` at all. A request typed by hand may leave the id out; its answer then has none either.
+- **`espnow` takes an address and a line.** `*` broadcasts; a MAC (`AA:BB:CC:DD:EE:FF`, either case) sends to one device. Everything after the address's space is the line, passed on untouched: the hub never parses device lines. It checks only what the radio needs: 1 to 250 bytes, and no control characters.
+- **`hub` lines are for the hub itself.** Today: `status`. Later, `name`, `room` and `url` are saved in its flash and take effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)). Unlike device lines, their values may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio.
+- **Lines end with a newline.** A carriage return is ignored, and so is a blank line.
+
+### One answer for every request
+
+Every request gets exactly one answer, carrying its id, once it's done:
+
+| Request | Answer |
+|---|---|
+| a broadcast | `{"ev":"sent","id":2}` after its 5th copy. No `ok`: nothing acks a broadcast. |
+| a unicast | `{"ev":"sent","id":3,"ok":true}` once the device's radio acked it, or `"ok":false` if it never did (the radio retries by itself first). |
+| `hub status` | the report (below), with the id |
+| anything that can't be done | `{"ev":"error","id":4,"error":"bad address"}` |
+
+The errors are:
+- `unknown pipe`
+- `unknown command`
+- `bad address`
+- `empty line`
+- `too long`
+- `bad character`
+- `no radio`
+- `queue full`
+- `radio refused`
+- `bad id`, answered without an id, since the id is what was wrong
+
+**Why one answer each?** So the SDK always knows how busy the hub is. The hub holds `queue` requests at a time (8 today, and it says so in its report). The SDK counts its unanswered requests and waits while that count is full, so the hub's queue never overflows and nothing is lost on the way. An earlier design had the hub announce `ready` and `queue full`, but by the time the SDK heard "full" it could already have sent more. `queue full` survives only as an error, for a request that broke the rule.
+
+The SDK should also give up waiting for an answer after a few seconds, in case a line was lost on USB, so one lost answer can't block it forever.
+
+### Broadcasts are sent 5 times, taking turns
+
+The hub sends each broadcast 5 times, at the slowest radio rate, for range ([What we measured](ARCHITECTURE.md#what-we-measured)). Devices ignore the copies they've already applied, by their `seq`.
+
+- **Repeats take turns.** When several lines are waiting, their copies interleave: A1 B1 A2 B2 ... So every line's first copy goes out right away, and no line loses its later copies to a newer one (the bug in an earlier hub, where a new line cut off the last one's repeats).
+- **8 ms apart, on the air.** Each copy goes out at least 8 ms after the previous copy finished sending, not 8 ms after it was handed to the radio. On a busy channel the radio sometimes waits a few milliseconds for its turn, and counting from the hand-over let two copies go out only 4 ms apart, close enough for one burst of noise to take both.
+- **A broadcast's answer** comes after its 5th copy, about 50 ms after the request on a quiet channel.
+
+### Lines from devices
+
+Lines from devices (acks, events, reports) come up as `espnow` events, untouched, with the sender's MAC and signal strength (`rssi`, in dBm). The line is escaped only as JSON needs: quotes, backslashes and control characters. Answering an event (`got=`) is the SDK's job, not the hub's, so the hub stays thin.
+
+The radio hands over each packet at any moment, on its own task, so the hub copies it into a small ring of 16 slots and writes it out from its main loop. If the ring overflows, the oldest packet is dropped and counted in the report's `dropped`.
+
+### The report
+
+The hub describes itself in one `hub` event:
+
+| Field | Example | Meaning |
+|---|---|---|
+| `kind` | `hub` | always `hub` |
+| `protocol` | `1` | this protocol's version; it changes only when an older SDK couldn't talk to the hub |
+| `firmware` | `0.1.0` | the hub firmware's version |
+| `chip` | `esp32s3` | the chip family: `esp32s3`, `esp32c3`, `esp32c6`, `esp32`, ... |
+| `usb` | `jtag` | how it reaches USB: `otg`, `jtag` or `bridge` ([Hub boards](#hub-boards)) |
+| `mac` | `02:00:00:00:00:0A` | its radio's MAC; devices store it when paired |
+| `channel` | `1` | its radio channel, fixed at 1 until setup picks one ([roadmap](../ROADMAP.md), milestone 6) |
+| `queue` | `8` | how many requests it holds at a time: the SDK's limit for unanswered requests |
+| `radio` | `true` | whether the radio started |
+| `dropped` | `0` | packets heard but dropped because the ring was full |
+| `uptime` | `81234` | milliseconds since the hub started; if it goes down, the hub restarted |
+
+Later, `name`, `room` and `url` join them ([The hub's identity](#the-hubs-identity)).
+
+**When it's sent:** when the hub starts; in answer to `hub status`; and, on chips with a built-in USB port (S3, C3, C6), when it sees a computer plug in.
+
+**A hub on its own power.** Some hubs run from USB power. Others run from a separate supply, with USB plugged in only to control them. A hub with its own power doesn't restart when the computer plugs in, so its start-up report goes to nobody, and a hub with a USB-to-serial chip can't even tell a computer arrived. So **the SDK always sends `hub status` when it connects**, and treats unasked reports as a bonus.
+
+While nobody is on USB, the hub keeps running: the radio carries on, writes to USB never block, and what it would have written is dropped. When the computer comes back, the first line it reads may be cut short, and should be skipped.
+
+### Notes for the USB link
+
+- **DTR and RTS restart ESP32 boards.** The flashing tools restart a board by setting RTS on and DTR off. A program that opens the port with both on and leaves them alone is safe. Switching them off one at a time passes through "RTS on, DTR off", and the hub restarts. The SDK must never change them.
+- **The esp32 core's driver for the built-in USB port** (S3, C3 and C6, core 3.3) can hold back the last line written after the port reopens, until something else is written. The hub nudges the port every 5 ms to work around it.
+- **The hub talks at 115200 baud.** Boards with a built-in USB port ignore the baud rate; boards with a USB-to-serial chip need it to match.
 
 ## The USB link
 
@@ -184,5 +265,4 @@ The page passes the whole name; the SDK adds no prefix of its own, so other proj
 - **A real USB product id** from Espressif's free program, so the chooser lists only Scene Machine hubs.
 - **The landing URL's shape** for scenemachine.app (`/r/{room}`, or a link that also signs the operator in), and whether Chrome on Android shows the notification at all.
 - **Windows and the rename:** how stale the cached name gets, and whether a fresh USB serial number per rename is worth it (it would cost the browser's remembered permission).
-- **The protocol's framing:** the draft above, or something tighter.
 - **The ESP-NOW channel when the hub is on Wi-Fi** ([ARCHITECTURE.md](ARCHITECTURE.md#open-questions)).

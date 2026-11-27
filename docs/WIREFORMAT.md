@@ -126,7 +126,7 @@ sm.set({ type: 'strip' }, {
 
 ## Lines from devices
 
-Devices send lines back the same way, under the same rules: the same value kinds, the same keys, the same 195-character limit. The hub passes every line it hears up to the SDK untouched, with the sender's MAC ([HUB.md](HUB.md#the-usb-protocol-draft)), so a device never needs to name itself. Its first key says what kind of line it is:
+Devices send lines back the same way, under the same rules: the same value kinds, the same keys, the same 195-character limit. The hub passes every line it hears up to the SDK untouched, with the sender's MAC ([HUB.md](HUB.md#lines-from-devices)), so a device never needs to name itself. Its first key says what kind of line it is:
 
 | Line | Meaning | Example |
 |---|---|---|

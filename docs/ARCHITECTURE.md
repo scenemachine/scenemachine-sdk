@@ -114,7 +114,7 @@ For whoever builds the JS SDK.
 ### Writing to the hub
 
 - One write queue. Each write returns a promise that settles when the line is written.
-- Pacing between lines comes from the hub's own "ready" or "queue full" replies, not a fixed delay.
+- Every request to the hub carries an id and gets one answer. The SDK keeps at most the hub's `queue` requests unanswered, so the hub itself sets the pace, not a fixed delay ([HUB.md](HUB.md#one-answer-for-every-request)).
 - Waiting goes through the same clock as `sm.sleep()`, so tests run instantly.
 - Nothing spins when idle.
 

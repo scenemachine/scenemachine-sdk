@@ -36,9 +36,12 @@ Thanks for helping. Scene Machine is a Rabbit Hole Recreation Services project, 
 
 ## Arduino (`arduino/`)
 
-- An ordinary Arduino library: `library.properties`, `src/`, `examples/`.
+- An ordinary Arduino library: `library.properties`, `src/`, `examples/`. The `arduino/` folder is the library itself.
 - Small enough for an AVR Nano where it touches the line parser: no heap allocation while parsing.
 - Every sketch includes the library instead of copying its code.
+- Examples stay minimal; product firmware for a real prop lives in its own project. The Hub example is the exception: it is the real hub firmware.
+- **The same style as the JavaScript:** a friendly introduction at the top of every file, a "why" where the structure isn't obvious, `/** ... */` above functions and classes, `//` for one-line comments, two blank lines before each top-level function, and at most 80 characters a line. To check: `awk 'length > 80 { print FILENAME ":" FNR }' arduino/src/* arduino/examples/*/*.ino arduino/tests/*`.
+- Before a change to the hub lands, `sh arduino/tests/build.sh` compiles every example for every hub family, and `arduino/tests/hub_test.py` passes on real boards ([arduino/README.md](arduino/README.md#testing)). The Python there is a developer tool, in the same style; nothing a user installs depends on it.
 - The parser is tested against the same vectors as the JS.
 
 ## Writing a plugin

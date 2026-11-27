@@ -1,6 +1,6 @@
 # The Arduino SDK
 
-> **Design: not built yet.** This is what a device has to do, as far as we understand it today. See the [roadmap](../ROADMAP.md).
+> **Partly built.** The library's radio layer and the hub firmware are here; the device side below is still design, as far as we understand it today. See the [roadmap](../ROADMAP.md).
 
 The Arduino library for building Scene Machine devices and the hub on ESP32 boards, and the reference for anyone building a device another way. Anything that can read a line of text and do the right thing can be a device ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 4).
 
@@ -37,28 +37,69 @@ What worked in our tests ([ARCHITECTURE.md, "What we measured"](../docs/ARCHITEC
 - **Hub:** any ESP32; a XIAO ESP32-S3 with an external antenna, upright, is recommended ([HUB.md, "Hub boards"](../docs/HUB.md#hub-boards)). The hub sketch builds per chip family and leaves out what a chip can't do (its own USB name and WebUSB need an S2 or S3).
 - **Wired-only devices:** anything with a UART, an AVR Nano included.
 
-## The library (planned)
+## The library
 
-An ordinary Arduino library, installable from the IDE's Library Manager:
+An ordinary Arduino library. This folder, `arduino/`, is the library itself:
 
 ```
 arduino/
-  README.md            this guide
-  library.properties   name, version, supported architectures
+  README.md              this guide
+  library.properties     its name, version and supported boards
   src/
-    SceneMachine.h     include this one
-    ...                  the line parser, the comm layer, the effects (LedManager and its effects)
+    SceneMachine.h       include this one
+    SceneMachineRadio.*  ESP-NOW, set up the way our tests found best
+    SceneMachineHub.*    the hub: the USB protocol and the radio pipe
+    SceneMachineUsb.*    which kind of USB the board has, and a USB fix
   examples/
-    Hub/               the hub firmware (docs/HUB.md)
-    Candle/            an LED device: effects on a strip or candle
-    RadioModule/       the radio-to-serial bridge for other controllers (ARCHITECTURE.md, decision 14)
-  tests/               the parser against docs/test-vectors/, compiled for the computer
+    Hub/                 the hub firmware (docs/HUB.md)
+    Listener/            a test tool: prints everything it hears on the radio
+  tests/
+    build.sh             compiles every example for every hub family
+    hub_test.py          checks a real hub, with a Listener board beside it
 ```
 
-The examples show up in the Arduino IDE under File → Examples. A device sketch will be a few lines: set the LED pin and count, choose the effects, call the library from `setup()` and `loop()`.
+Planned beside them: the line parser and the comm layer for devices, the effects, a `Candle` example, and `RadioModule`, the radio-to-serial bridge for other controllers (ARCHITECTURE.md, decision 14).
+
+**To install it,** copy this `arduino/` folder into your Arduino `libraries` folder and rename it `SceneMachine`, or zip it and use Sketch → Include Library → Add .ZIP Library. The examples then show up under File → Examples → SceneMachine. (The Library Manager wants a library at the root of its own repository, so listing it there will need a small mirror repository; see the [roadmap](../ROADMAP.md).)
+
+**Examples stay small.** A real prop has more to it than an example should: battery care, charging, its exact pins. That firmware lives in its own project and builds on this library. The exception is the **Hub**: its example is the real hub firmware, the same on every hub, so the SDK can rely on what a hub does.
+
+### Building the hub
+
+In the Arduino IDE, open File → Examples → SceneMachine → Hub, pick your board, and check its USB settings:
+
+| Board | Settings |
+|---|---|
+| ESP32-S3 (XIAO S3) | USB Mode: Hardware CDC and JTAG |
+| ESP32-S3 DevKitC ("ESP32S3 Dev Module"), on its port marked USB | USB CDC On Boot: Enabled |
+| ESP32-C3 | USB CDC On Boot: Enabled |
+| ESP32-C6 (XIAO C6), the original ESP32 | the defaults |
+
+Then open the Serial Monitor (115200 baud, newline) and type `hub status`.
+
+**Boards with two USB ports** (like the S3 DevKitC) have one on the chip's own USB and one through a USB-to-serial chip. The settings above make a hub that talks on the chip's own port. To use the other port, build with USB CDC On Boot: Disabled instead; the hub then reports `usb: bridge` (not yet tested). Plug into the port the build is for.
+
+**If the hub doesn't answer at all,** the board may be sitting in its built-in loader, which happens when BOOT is held as it starts. Press RST (or EN) once, without BOOT.
+
+### Testing
+
+Compile every example for every hub family (needs `arduino-cli` and the esp32 core):
+
+```
+sh arduino/tests/build.sh
+```
+
+Then flash Hub onto one board and Listener onto another, both on this computer's USB, and run the checks (needs Python 3 and `pip install pyserial`):
+
+```
+python3 arduino/tests/hub_test.py --hub /dev/cu.usbmodem1 --listener /dev/cu.usbmodem2
+```
+
+It checks the report, the 5 copies of each broadcast and their spacing, a burst taking turns, a full queue, unicasts that are and aren't acked, a device's line coming up untouched, every kind of bad request, and that reopening the port doesn't restart the hub. Add `--replug` to also check a hub on its own power through a USB replug. Every hub family in [the test set](../docs/HUB.md#tested-on-every-release) passes it before a release.
 
 ## Open questions
 
 - The exact keys of `who`, pairing, unpairing and firmware-chunk lines (settled with pairing and updates).
 - Which effects ship in the first version, and their keys ([EFFECTS.md](../docs/EFFECTS.md)).
 - How the parser's tests run on a computer without hardware.
+- The hub firmware's version scheme, and how a hub reports that it's out of date.
