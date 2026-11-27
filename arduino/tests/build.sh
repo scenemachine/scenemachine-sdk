@@ -1,5 +1,6 @@
 #!/bin/sh
-# build.sh: compiles every example for every hub family.
+# build.sh: compiles every sketch, examples and test tools, for every hub
+# family.
 #
 # Needs arduino-cli with the esp32 core (arduino-cli core install esp32:esp32).
 # Run from anywhere: sh arduino/tests/build.sh
@@ -20,8 +21,9 @@ esp32:esp32:esp32
 "
 
 failed=0
-for sketch in "$library"/examples/*/; do
+for sketch in "$library"/examples/*/ "$library"/tests/*/; do
   name=$(basename "$sketch")
+  [ -f "$sketch$name.ino" ] || continue   # a folder that isn't a sketch
   for fqbn in $boards; do
     dir="$out/$name/$(echo "$fqbn" | tr ':=' '__')"
     mkdir -p "$dir"

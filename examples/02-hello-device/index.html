@@ -1,0 +1,219 @@
+<!doctype html>
+<!-- 02-hello-device: a page and the smallest device. It explains itself. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello, Device</title>
+<link rel="icon" href="../../assets/img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="../../assets/css/scenemachine.css">
+<style>
+  /* This page only: the button's state, big enough to see across a room. */
+  #pressed {
+    font-size: 28px;
+    font-weight: 700;
+    margin: 0;
+  }
+  #mac {
+    font: 16px var(--mono);
+    padding: 8px;
+    width: 100%;
+    max-width: 260px;
+    margin: 0 8px 8px 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hello, device</h1>
+  <p class="intro">This page turns a board's own LED on and off, and shows,
+    live, whether its BOOT button is held down. The board runs the
+    HelloDevice sketch, and hears the page through a hub, over the
+    radio.</p>
+
+  <section class="intro">
+    <h2>What you need</h2>
+    <ol>
+      <li>A hub on this device's USB (<a href="../01-connect/">try
+        01-connect first</a>).</li>
+      <li>A second board running
+        <code>arduino/examples/HelloDevice</code>, powered by anything:
+        this device's USB, a phone charger, a battery. Its pins are set
+        at the top of the sketch; they suit an ESP32 DevKit, and
+        <a href="../../arduino/README.md#boards-for-hellodevice">the
+        Arduino guide</a> has others.</li>
+      <li>That board's MAC. It prints it when it starts, in the Serial
+        Monitor (115200 baud):
+        <code># Scene Machine device "my-hello-device", MAC ...</code></li>
+    </ol>
+    <h2>Try this</h2>
+    <ul>
+      <li><strong>Press Light it,</strong> then Turn it off.</li>
+      <li><strong>Hold BOOT down</strong> on the board. The page says so
+        until you let go.</li>
+      <li><strong>Unplug the board, and plug it back in.</strong> Its LED
+        comes back the way the page last set it, within a second or so:
+        the page sends its states again now and then, for exactly
+        this.</li>
+      <li><strong>Press Light it, and wait for the answer.</strong> That's
+        <code>setConfirmed()</code>: the board answers "got it", and the
+        page says how long it took.</li>
+    </ul>
+    <h2>How it works</h2>
+    <p>The page calls <code>sm.set({ name: 'my-hello-device' },
+      { lit: true })</code>, and the board's sketch reads
+      <code>me["lit"]</code>. The board calls
+      <code>me.report("pressed", pressed)</code>, and the page hears it as
+      <code>device.reported.pressed</code>, in a
+      <code>device-changed</code> event. Why type in the MAC? Until
+      pairing is built (<a href="../../ROADMAP.md">the roadmap</a>), it's
+      how the page knows which board is which. The page remembers it.</p>
+  </section>
+
+  <section class="card">
+    <p id="hub" class="status wait">Looking for a hub...</p>
+    <button id="connect" class="primary" hidden>Connect</button>
+  </section>
+
+  <section class="card">
+    <h2>The board</h2>
+    <form id="mac-form">
+      <input id="mac" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off"
+        spellcheck="false" aria-label="The board's MAC">
+      <button type="submit">Use this MAC</button>
+    </form>
+    <p id="device" class="muted">No board yet: type its MAC above.</p>
+  </section>
+
+  <section class="card">
+    <h2>Its LED</h2>
+    <button id="on" class="primary">Light it</button>
+    <button id="off">Turn it off</button>
+    <button id="confirmed">Light it, and wait for the answer</button>
+    <p id="answer" class="muted"></p>
+  </section>
+
+  <section class="card">
+    <h2>Its BOOT button</h2>
+    <p id="pressed" class="muted">Not heard from yet</p>
+  </section>
+
+  <section class="card">
+    <h2>What the board said</h2>
+    <div id="log" class="log"></div>
+  </section>
+</main>
+
+<script type="module">
+import { SceneMachine } from '../../js/index.mjs';
+
+const NAME = 'my-hello-device';    // the name in the sketch's setName()
+const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
+const $ = id => document.getElementById(id);
+const sm = new SceneMachine();
+
+
+// The hub: connected or not.
+sm.on('hub-changed', ({ connected }) => {
+  if (connected) {
+    $('hub').textContent = 'Hub connected';
+    $('hub').className = 'status good';
+  } else {
+    $('hub').textContent = 'No hub';
+    $('hub').className = 'status bad';
+  }
+  $('connect').hidden = connected || !SceneMachine.support().usb;
+});
+$('connect').onclick = () => sm.connect().catch(error => {
+  if (error.code !== 'cancelled') console.warn(error);
+});
+
+
+// The board: the page's list of devices is just this one.
+function useMac (mac) {
+  sm.loadDevices([{
+    id: mac, plugin: 'scenemachine', name: NAME, type: 'led', tags: [],
+  }]);
+  $('mac').value = mac;
+  $('device').textContent = `Listening for ${NAME} at ${mac}.`;
+}
+
+$('mac-form').onsubmit = event => {
+  event.preventDefault();
+  const mac = $('mac').value.trim().toUpperCase().replaceAll('-', ':');
+  if (!MAC.test(mac)) {
+    $('device').textContent = 'That isn\'t a MAC: six pairs of hex digits, ' +
+      'like 24:6F:28:0A:1B:2C.';
+    return;
+  }
+  useMac(mac);
+  try {
+    localStorage.setItem('hello-device-mac', mac);
+  } catch {
+    // Nowhere to remember it; it'll need typing again next time.
+  }
+};
+
+try {
+  const saved = localStorage.getItem('hello-device-mac');
+  if (saved) useMac(saved);
+} catch {
+  // Nothing remembered.
+}
+
+
+// The LED.
+$('on').onclick = () => sm.set({ name: NAME }, { lit: true });
+$('off').onclick = () => sm.set({ name: NAME }, { lit: false });
+$('confirmed').onclick = async () => {
+  $('answer').textContent = 'Waiting for the answer...';
+  const start = performance.now();
+  try {
+    await sm.setConfirmed({ name: NAME }, { lit: true });
+    const ms = Math.round(performance.now() - start);
+    $('answer').textContent = `It answered "got it" in ${ms} ms.`;
+  } catch (error) {
+    $('answer').textContent = error.missing
+      ? 'No answer. Is the board on, and is its MAC right?'
+      : `Couldn't send it: ${error.message}`;
+  }
+};
+
+
+// What the board reports: its button. The board sends its report again
+// every few seconds, so the log shows only the ones that changed.
+let lastReport = '';
+sm.on('device-changed', ({ device, changes }) => {
+  if (!changes.reported) return;
+  const pressed = Boolean(device.reported.pressed);
+  $('pressed').textContent = pressed ? 'BOOT is held down' : 'BOOT is up';
+  $('pressed').className = pressed ? 'good' : 'muted';
+  const report = JSON.stringify(device.reported);
+  if (report !== lastReport) log(`reported ${report}`);
+  lastReport = report;
+});
+
+// Events: HelloDevice sends none, but a sketch with sendEvent() shows up
+// here, once per event (arduino/tests/EventTest sends one every 3 s).
+sm.on('device-event', ({ event, values }) => {
+  log(`event ${event} ${JSON.stringify(values)}`);
+});
+
+sm.on('error', ({ error, context }) => log(`error: ${error.message} ` +
+  `(${context})`));
+
+
+// Adds one line to the log, newest first.
+function log (text) {
+  const line = document.createElement('div');
+  line.textContent = `${new Date().toLocaleTimeString()}  ${text}`;
+  $('log').prepend(line);
+}
+</script>
+</body>
+</html>

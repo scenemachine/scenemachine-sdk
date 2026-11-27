@@ -211,6 +211,13 @@
       "line": "x=0"
     },
     {
+      "name": "number: a tiny negative rounds to 0, never -0",
+      "input": {
+        "x": -0.0004
+      },
+      "line": "x=0"
+    },
+    {
       "name": "number: largest allowed",
       "input": {
         "x": 999999999999
@@ -641,6 +648,13 @@
         "toName": "12"
       },
       "line": "toName=12"
+    },
+    {
+      "name": "names keep their capitals: matching is exact",
+      "input": {
+        "toName": "MyLamp"
+      },
+      "line": "toName=MyLamp"
     }
   ],
   "decode": [
@@ -747,6 +761,14 @@
       }
     },
     {
+      "name": "names keep their capitals: matching is exact",
+      "line": "toName=MyLamp&toTags=Odd",
+      "output": {
+        "toName": "MyLamp",
+        "toTags": "Odd"
+      }
+    },
+    {
       "name": "number: zero",
       "line": "x=0",
       "output": {
@@ -846,6 +868,11 @@
     {
       "name": "error: a key starting with a digit",
       "line": "1x=2",
+      "error": "TypeError"
+    },
+    {
+      "name": "error: a key of 13 characters",
+      "line": "thirteenchars=1",
       "error": "TypeError"
     },
     {

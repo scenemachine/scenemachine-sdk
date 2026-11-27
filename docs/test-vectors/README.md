@@ -1,6 +1,6 @@
 # Test vectors
 
-The shared definition of the [wire format](../WIREFORMAT.md): objects, the exact lines they must become, and the exact errors when they can't. The JavaScript SDK is tested against `wire.json` (`js/tests/wire.test.mjs`), and the Arduino SDK's line parser will be too, so both sides agree on every rule.
+The shared definition of the [wire format](../WIREFORMAT.md): objects, the exact lines they must become, and the exact errors when they can't. The JavaScript SDK is tested against `wire.json` (`js/tests/wire.test.mjs`), and the Arduino SDK's line parser is too (`arduino/tests/line_test.py`), so both sides agree on every rule.
 
 ## wire.json
 

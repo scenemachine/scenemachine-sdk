@@ -1,6 +1,6 @@
 # The wire format
 
-> **Built:** `js/internal/wire.mjs` and its tests ([roadmap](../ROADMAP.md), milestone 1). The device side comes with milestone 5.
+> **Built:** `js/internal/wire.mjs` and its tests ([roadmap](../ROADMAP.md), milestone 1). The device side is `arduino/src/SceneMachineLine.*`, tested against the same vectors (milestone 5).
 
 The messages our devices receive: one short line of text each, the same whether it arrives by ESP-NOW radio, a USB cable or a plain serial wire ([ARCHITECTURE.md](ARCHITECTURE.md), decision 4). This is the contract between the [JavaScript SDK](../js/README.md) and every device, ours and anyone's built with the [Arduino SDK](../arduino/README.md). Other brands' devices (Govee, KAUF) speak their own protocols through their plugins and never see these lines.
 
@@ -75,7 +75,7 @@ PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
   - **Lists:** an array of the values above, sent comma-separated, in the order given (`['#ffff00', '#ff0080']` → `ffff00,ff0080`; `['0%', 40]` → `0%,40`). Elements can be of mixed kinds. There are no nested arrays, no `null` elements and no empty strings. An empty array is left out, like `null`. A one-item list is sent exactly like a single value (`['50%']` → `50%`). Unlike tags in `toTags`, value lists are never sorted, because their order is the meaning.
   - **`null` or `undefined`:** the key is left out, so the device uses its default.
   - **Anything else** is a `TypeError` naming the key: an object, a nested array, `NaN`, a space.
-- **Names and tags follow the string rule**, and `addDevice()` and `updateDevice()` check them the same way, so a name that can't be addressed can't exist.
+- **Names and tags follow the string rule**, and `addDevice()` and `updateDevice()` check them the same way, so a name that can't be addressed can't exist. **They're matched exactly, capitals and all:** `toName=MyLamp` is for `MyLamp`, not `mylamp`. Nothing lowercases them, so a page and a device agree without either guessing. Lowercase with hyphens (`over-03`) is the convention, and avoids the question.
 - **Length:** the whole line must fit one ESP-NOW payload, 195 bytes today; since every character is ASCII, that's 195 characters. One byte over is a `RangeError` that quotes the line. Nothing is ever truncated.
 
 ## The rules of fromWire()
@@ -154,7 +154,7 @@ hub → device:   got=3071                   (sent by the SDK, unicast to that d
 
 ## Other lines
 
-Besides states, our devices take a few lines of their own: `who` (answer with id, kind, board, firmware and pairing), pairing and unpairing (store or forget name, type, tags and hub id), `blink`, and firmware chunks. They follow the same rules; their exact keys are settled with pairing and updates ([roadmap](../ROADMAP.md), milestones 6 and 8). Replies and signals from devices are under [Lines from devices](#lines-from-devices).
+Besides states, our devices take a few lines of their own: `who` (answer with id, kind, board, firmware and pairing), pairing and unpairing (store or forget name, type, tags and hub id), `blink`, and firmware chunks. They follow the same rules; their exact keys are settled with pairing and updates ([roadmap](../ROADMAP.md), milestones 7 and 9). Replies and signals from devices are under [Lines from devices](#lines-from-devices).
 
 ## Tested to death
 

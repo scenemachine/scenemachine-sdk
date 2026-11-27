@@ -218,7 +218,7 @@ new SceneMachine({
 
 | Method | Returns | What it does |
 |---|---|---|
-| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 9; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
+| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 10; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
 | `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to ESP32 boards that can be hubs) and connects to the board picked, if it answers like a hub. Must be called from a click. Only needed once: after that the page reconnects by itself ([Connecting](#connecting)). Rejects with `err.code`: `cancelled`, `busy`, `not-a-hub`, `lost` or `no-usb`. |
 | `disconnect()` | `Promise<void>` | Closes the hub; stops reconnecting until `connect()` again. |
 | `connected` | `boolean` | Whether a hub is connected and answering. |

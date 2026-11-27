@@ -1,6 +1,6 @@
 # The Arduino SDK
 
-> **Partly built.** The library's radio layer and the hub firmware are here; the device side below is still design, as far as we understand it today. See the [roadmap](../ROADMAP.md).
+> **Partly built.** Here now: the radio layer, the hub firmware, the line parser, and the device layer: states, filters, `seq`, acks, reports and events ([Building a device](#building-a-device)). Still design, as far as we understand it today: pairing, `who`, the effects and colors, and firmware updates. See the [roadmap](../ROADMAP.md).
 
 The Arduino library for building Scene Machine devices and the hub on ESP32 boards, and the reference for anyone building a device another way. Anything that can read a line of text and do the right thing can be a device ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 4).
 
@@ -36,7 +36,7 @@ What worked in our tests ([ARCHITECTURE.md, "What we measured"](../docs/ARCHITEC
 
 - **Devices:** Seeed XIAO ESP32-C6 (on-board antenna) or XIAO ESP32-S3 (flex antenna). The ESP32-C3 SuperMini works but has the least margin and runs hot under heavy sending.
 - **Hub:** any ESP32; a XIAO ESP32-S3 with an external antenna, upright, is recommended ([HUB.md, "Hub boards"](../docs/HUB.md#hub-boards)). The hub sketch builds per chip family and leaves out what a chip can't do (its own USB name and WebUSB need an S2 or S3).
-- **Wired-only devices:** anything with a UART, an AVR Nano included.
+- **Wired-only devices:** anything with a UART, an AVR Nano included. The line parser is written for them already (plain C++, no heap); the device layer needs an ESP32 for now.
 
 ## The library
 
@@ -51,19 +51,84 @@ arduino/
     SceneMachineRadio.*  ESP-NOW, set up the way our tests found best
     SceneMachineHub.*    the hub: the USB protocol and the radio pipe
     SceneMachineUsb.*    which kind of USB the board has, and a USB fix
+    SceneMachineLine.*   reads one line of the wire format
+    SceneMachineDevice.* a device: states, filters, acks, reports, events
   examples/
+    HelloDevice/         the smallest device: its own LED and BOOT button
     Hub/                 the hub firmware (docs/HUB.md)
     Listener/            a test tool: prints everything it hears on the radio
   tests/
-    build.sh             compiles every example for every hub family
+    build.sh             compiles every sketch for every hub family
     hub_test.py          checks a real hub, with a Listener board beside it
+    line_test.py         checks the line parser against the shared vectors
+    line_dump.cpp        the parser, built on a computer for line_test.py
+    EventTest/           a test tool: sends an event every 3 seconds
 ```
 
-Planned beside them: the line parser and the comm layer for devices, the effects, a `Candle` example, and `RadioModule`, the radio-to-serial bridge for other controllers (ARCHITECTURE.md, decision 14).
+Planned beside them: the effects, a `Candle` example, and `RadioModule`, the radio-to-serial bridge for other controllers (ARCHITECTURE.md, decision 14).
 
 **To install it,** copy this `arduino/` folder into your Arduino `libraries` folder and rename it `SceneMachine`, or zip it and use Sketch → Include Library → Add .ZIP Library. The examples then show up under File → Examples → SceneMachine. (The Library Manager wants a library at the root of its own repository, so listing it there will need a small mirror repository; see the [roadmap](../ROADMAP.md).)
 
 **Examples stay small.** A real prop has more to it than an example should: battery care, charging, its exact pins. That firmware lives in its own project and builds on this library. The exception is the **Hub**: its example is the real hub firmware, the same on every hub, so the SDK can rely on what a hub does.
+
+### Building a device
+
+A device is one `SceneMachineDevice`, called `me`, because it's the board itself, as the room sees it. [HelloDevice](examples/HelloDevice/HelloDevice.ino) is the whole idea in a page:
+
+```cpp
+#include <SceneMachine.h>
+
+SceneMachineDevice me;
+
+void setup() {
+  me.setName("my-hello-device");  // what the page calls it
+  me.setType("led");
+  me.begin();                     // start listening, and print the MAC
+}
+
+void loop() {
+  // A new state arrived from the page.
+  if (me.newState()) {
+    bool lit = me["lit"];
+    // ... light the LED, or not
+  }
+
+  // Tell the page whether BOOT is held down.
+  bool pressed = digitalRead(0) == LOW;
+  me.report("pressed", pressed);
+}
+```
+
+| Call | What it does |
+|---|---|
+| `me.setName("hello")`, `me.setType("led")`, `me.setTags("odd,over")` | Who this device is, for the page's filters. Letters, digits, `.`, `_` and `-`; matched exactly, capitals and all. Until pairing ([roadmap](../ROADMAP.md), milestone 7), these are the device's name, type and tags. |
+| `me.begin()` | Starts the radio and the USB serial port (115200 baud), and prints the name and MAC. |
+| `me.newState()` | Does the device's work: reads the radio and Serial, checks each line's filter and `seq`, acks, resends events, sends reports. Call it every loop. True once per new state. |
+| `me["lit"]` | A value of the current state. It turns into whatever it's assigned to: `bool` (1 is true; 0, a word or missing is false), whole numbers, `float`, or `const char *` (missing is `""`). `.exists()`, `.is("flame")`, `.count()` and `.item(i)` for lists, and `.toColor(rgb)` for `rrggbb`, are in [SceneMachineLine.h](src/SceneMachineLine.h). |
+| `me.report("pressed", pressed)` | How something is now: a `bool`, a number, or a word. Call it as often as you like; a line (`rep=1&pressed=1`, with every reported key) goes out only when a value changes, at most every 20 ms, and again every 5 seconds. Up to 8 keys. |
+| `me.sendEvent("solved")` | Something happened, once. Resent every 250 ms for 2 seconds, then every 2 seconds, until the page answers `got=`; up to 8 wait at a time, and past that the oldest is dropped. |
+
+**A new state replaces the old one.** `me["lit"]` reads the newest state meant for this device, so a state that doesn't mention `lit` means off, just as it would for any key's default ([VOCAB.md, "State"](../docs/VOCAB.md)). The page resends its latest states about once a second, so a device that restarts is back the way the page wants it within a second or two; `newState()` says true only for a `seq` it hasn't seen.
+
+**Serial is a wire too.** The device takes lines typed into the Serial Monitor exactly as it takes the radio's (`seq=1&lit=1`), which is handy for trying a sketch with no hub at all. Lines it sends go out on Serial as they are; notes for people start with `#`, a character no line can contain, so a program reading lines can skip them. Lines it doesn't understand, like the SDK's `hub status`, are ignored.
+
+#### Boards for HelloDevice
+
+Almost every ESP32 board has a BOOT button and an LED of its own, but which pins they're on, and what kind of LED, differs. Set the two pins at the top of the sketch:
+
+| Board | LED | BOOT | Tested |
+|---|---|---|---|
+| ESP32 boards with an RGB LED on GPIO 2 (like Lonely Binary's) | 2, RGB | 0 | yes |
+| ESP32 DevKit V1 and look-alikes | 2, plain, lit when HIGH | 0 | not yet |
+| ESP32-S3 DevKitC-1 | 48 (v1.0) or 38 (v1.1), RGB | 0 | not yet |
+| ESP32-C3 or C6 DevKit | 8, RGB | 9 | not yet |
+| ESP32-C3 SuperMini | 8, plain, lit when LOW | 9 | not yet |
+| XIAO ESP32-S3 | 21, plain, lit when LOW | 0 | not yet |
+| XIAO ESP32-C6 | 15, plain, lit when LOW | 9 | not yet |
+
+An **RGB LED** (one tiny chip, often a WS2812) takes `rgbLedWrite(pin, red, green, blue)`, as the sketch does. A **plain LED** takes `pinMode(pin, OUTPUT)` in `setup()` and `digitalWrite(pin, HIGH)` or `LOW`; on the boards marked "lit when LOW", LOW is on. Some boards (Espressif's original DevKitC, the XIAO ESP32-C3) have no LED of their own: wire one to any pin, through a resistor.
+
+Then open [`examples/02-hello-device/`](../examples/02-hello-device/) with a hub plugged in, and type in the MAC the board printed.
 
 ### Building the hub
 
@@ -84,7 +149,15 @@ Then open the Serial Monitor (115200 baud, newline) and type `hub status`.
 
 ### Testing
 
-Compile every example for every hub family (needs `arduino-cli` and the esp32 core):
+Check the line parser against the shared vectors, on this computer, with no board (needs Python 3 and a C++ compiler, such as Xcode's or g++):
+
+```
+python3 arduino/tests/line_test.py
+```
+
+It builds `SceneMachineLine.cpp` with the computer's own compiler and checks every case in [`docs/test-vectors/wire.json`](../docs/test-vectors/README.md): the same values or the same error for each line, every encoded line reading back as its input, and numbers written exactly as the JavaScript writes them.
+
+Compile every sketch, examples and test tools, for every hub family (needs `arduino-cli` and the esp32 core):
 
 ```
 sh arduino/tests/build.sh
@@ -98,9 +171,12 @@ python3 arduino/tests/hub_test.py --hub /dev/cu.usbmodem1 --listener /dev/cu.usb
 
 It checks the report, the 5 copies of each broadcast and their spacing, a burst taking turns, a full queue, unicasts that are and aren't acked, a device's line coming up untouched, every kind of bad request, and that reopening the port doesn't restart the hub. Add `--replug` to also check a hub on its own power through a USB replug. Every hub family in [the test set](../docs/HUB.md#tested-on-every-release) passes it before a release.
 
+For a device, flash HelloDevice and try everything on [`examples/02-hello-device/`](../examples/02-hello-device/). For events, flash [EventTest](tests/EventTest/EventTest.ino) instead: the same page logs a `tick` every 3 seconds. Unplug the hub for a few seconds, and the ticks sent meanwhile arrive once it's back, each one once.
+
 ## Open questions
 
 - The exact keys of `who`, pairing, unpairing and firmware-chunk lines (settled with pairing and updates).
 - Which effects ship in the first version, and their keys ([EFFECTS.md](../docs/EFFECTS.md)).
-- How the parser's tests run on a computer without hardware.
+- **A device's sends wait for the radio,** up to 50 ms each, so a sketch's loop stalls a moment while it sends. Fine for HelloDevice; an animation (the candle) may want them queued instead.
+- **States from a second page:** a device keeps the last `seq` it applied, from whichever page sent it. A page whose clock is behind sends lower numbers, and is ignored until the device restarts. Pairing stores `seq` per hub, which may be enough.
 - The hub firmware's version scheme, and how a hub reports that it's out of date.

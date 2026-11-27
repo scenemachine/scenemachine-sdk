@@ -49,9 +49,16 @@ Thanks for helping. Scene Machine is a Rabbit Hole Recreation Services project, 
 - Small enough for an AVR Nano where it touches the line parser: no heap allocation while parsing.
 - Every sketch includes the library instead of copying its code.
 - Examples stay minimal; product firmware for a real prop lives in its own project. The Hub example is the exception: it is the real hub firmware.
-- **The same style as the JavaScript:** a friendly introduction at the top of every file, a "why" where the structure isn't obvious, `/** ... */` above functions and classes, `//` for one-line comments, two blank lines before each top-level function, and at most 80 characters a line. To check: `awk 'length > 80 { print FILENAME ":" FNR }' arduino/src/* arduino/examples/*/*.ino arduino/tests/*`.
-- Before a change to the hub lands, `sh arduino/tests/build.sh` compiles every example for every hub family, and `arduino/tests/hub_test.py` passes on real boards ([arduino/README.md](arduino/README.md#testing)). The Python there is a developer tool, in the same style; nothing a user installs depends on it.
-- The parser is tested against the same vectors as the JS.
+- **The same style as the JavaScript:** a friendly introduction at the top of every file, a "why" where the structure isn't obvious, `/** ... */` above functions and classes, `//` for one-line comments, two blank lines before each top-level function, and at most 80 characters a line. To check: `awk 'length > 80 { print FILENAME ":" FNR }' arduino/src/* arduino/examples/*/*.ino arduino/tests/*.* arduino/tests/*/*.ino`.
+- **Names read aloud.** A newcomer should know what a line does without looking anything up:
+  - every call is a verb that says what happens (`setName`, `newState`, `report`, `sendEvent`), except `begin()`, which every Arduino newcomer knows from `Serial.begin()`;
+  - the words are VOCAB.md's (state, event, report, name, type, tags);
+  - classes start with `SceneMachine` (`SceneMachineDevice`), so they can't collide with other libraries;
+  - a sketch's device is always `me`, the board itself as the room sees it, and never `sm`, which is the JavaScript `SceneMachine`, the whole room;
+  - one step per line in `setup()`.
+- **Examples spell things out:** an `if`/`else` rather than `?:`, one idea per line, and a comment for anything a newcomer would ask about.
+- Before a change to the hub lands, `sh arduino/tests/build.sh` compiles every sketch for every hub family, and `arduino/tests/hub_test.py` passes on real boards ([arduino/README.md](arduino/README.md#testing)). The Python there is a developer tool, in the same style; nothing a user installs depends on it.
+- The parser is tested against the same vectors as the JS, on a computer: `python3 arduino/tests/line_test.py`. It stays plain C++, with nothing from Arduino, so it can be.
 
 ## Writing a plugin
 

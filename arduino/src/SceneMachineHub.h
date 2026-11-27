@@ -62,7 +62,7 @@
 // The longest request line: an espnow request with a full packet.
 #define SM_HUB_MAX_REQUEST 300
 
-// The radio channel, until setup picks one (ROADMAP.md, milestone 6).
+// The radio channel, until setup picks one (ROADMAP.md, milestone 7).
 #define SM_HUB_CHANNEL 1
 
 
