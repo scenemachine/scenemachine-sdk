@@ -259,7 +259,7 @@ Names and tags may use letters, digits, `.`, `_` and `-` ([WIREFORMAT.md](../doc
 The first step of setup: plug in the hub and name it after the room. On an S3 hub it then shows up as "Scene Machine - Choshu North" in the browser's chooser, and plugging it in brings up a notification that opens the room's page. Every hub, whatever its board, remembers its room ([HUB.md](../docs/HUB.md#the-hubs-identity)).
 
 ```js
-/** "Use this hub for this room" button. */
+// "Use this hub for this room" button.
 async function claimHub (room) {
   if (!sm.connected) await sm.connect();
   if (sm.hub.room && sm.hub.room !== room.id) {
@@ -275,7 +275,7 @@ async function claimHub (room) {
   }
 }
 
-/** On every connect: is this the right hub? */
+// On every connect: is this the right hub?
 sm.on('hub-changed', ({ connected, hub }) => {
   if (connected && hub.room && hub.room !== currentRoom.id) {
     // warn: "This is the hub for another room." Send nothing until the operator decides.
@@ -294,7 +294,7 @@ const sm = new SceneMachine({ plugins: [new GoveeLanPlugin()] });
 sm.loadDevices(await store.get(`rooms/${roomId}/devices`) ?? []);
 sm.on('devices-changed', ({ list }) => store.set(`rooms/${roomId}/devices`, list));
 
-/** "Add devices" button. */
+// "Add devices" button.
 async function scan () {
   if (!sm.connected) await sm.connect();
   const found = await sm.discover({ timeoutMs: 3000 });
@@ -304,10 +304,10 @@ async function scan () {
   return found;
 }
 
-/** A row's Blink button. */
+// A row's Blink button.
 const blink = found => sm.identify(found);
 
-/** A row's Add button, with what the user typed. */
+// A row's Add button, with what the user typed.
 async function add (found, { name, type, tags }) {
   if (sm.device(name)) throw new Error(`There's already a device called ${name}`);
   const device = await sm.addDevice(found, { name, type, tags });
@@ -315,7 +315,7 @@ async function add (found, { name, type, tags }) {
   return device;
 }
 
-/** The room's device list, kept live. */
+// The room's device list, kept live.
 sm.on('device-changed', ({ device, changes }) => {
   // update that device's row: online/offline dot, signal bars, firmware
 });
@@ -332,12 +332,12 @@ const ROOM_DEFAULT = [
   [{ type: 'bulb' }, { effect: 'solid', color: '#ffb070', brightness: 0.4 }],
 ];
 
-/** Returns the room to its resting look. */
+// Returns the room to its resting look.
 function showDefault (fade = 1500) {
   for (const [filter, values] of ROOM_DEFAULT) sm.set(filter, { ...values, fade });
 }
 
-/** A white flash, a slow purple dim, then back to normal. */
+// A white flash, a slow purple dim, then back to normal.
 async function spookyFlash () {
   const lights = [{ type: 'strip' }, { type: 'bulb' }];
   for (const f of lights) sm.set(f, { effect: 'solid', color: '#ffffff', fade: 200 });
@@ -428,17 +428,17 @@ class MyPlugin {
   static id = 'my-family';        // stored in each device record's `plugin`
   static refresh = true;          // false: the SDK won't re-send states to these devices
 
-  /** Finds devices of this family. -> [{ id, kind, board, firmware, pairedElsewhere, data }] */
+  // Finds devices of this family. -> [{ id, kind, board, firmware, pairedElsewhere, data }]
   async discover (hub, { timeoutMs }) {}
 
-  /** Sends one state to some devices. With confirm, resolves { confirmed: [ids] }. */
+  // Sends one state to some devices. With confirm, resolves { confirmed: [ids] }.
   async apply (hub, devices, values, { seq, filter, fade, confirm }) {}
 
-  /** -> { online, rssi, firmware, ... } for one device; the SDK polls it every statusMs. */
+  // -> { online, rssi, firmware, ... } for one device; the SDK polls it every statusMs.
   async status (hub, device) {}
 
   // Optional:
-  /** Called once when the hub connects: pass device signals up. */
+  // Called once when the hub connects: pass device signals up.
   listen (hub, { event, report }) {}   // event(deviceId, name, values); report(deviceId, values)
   async identify (hub, deviceOrFound) {}                    // blink
   async pair (hub, found, { name, type, tags }) {}          // store name/tags/hub on the device
@@ -465,7 +465,7 @@ The network pipes need the hub on Wi-Fi; on a hub without it they reject with `e
 ### Example: Govee bulbs over their LAN API
 
 ```js
-/** Govee bulbs with "LAN Control" switched on in the Govee Home app. */
+// Govee bulbs with "LAN Control" switched on in the Govee Home app.
 export class GoveeLanPlugin {
   static id = 'govee';
   static refresh = true;
@@ -493,7 +493,7 @@ export class GoveeLanPlugin {
   }
 }
 
-/** Our state, in Govee's terms: no effects, so a flame is a warm color. */
+// Our state, in Govee's terms: no effects, so a flame is a warm color.
 function toGovee ({ effect, color, brightness = 1 }) {
   if (effect === 'off' || !color) return [{ cmd: 'turn', data: { value: 0 } }];   // no color: the default, off
   const white = /^(\d+)K$/i.exec(color);           // '2700K' -> the bulb's white mode
@@ -507,7 +507,7 @@ function toGovee ({ effect, color, brightness = 1 }) {
   ];
 }
 
-/** '#ff8800' -> { r: 255, g: 136, b: 0 } */
+// '#ff8800' -> { r: 255, g: 136, b: 0 }
 const rgb = hex => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3, 5), 16), b: parseInt(hex.slice(5, 7), 16) });
 ```
 

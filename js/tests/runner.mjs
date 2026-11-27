@@ -1,6 +1,12 @@
 /**
- * A tiny test runner, shaped like QUnit, with no dependencies. It runs the
- * same in a browser page (index.html) and from a terminal (run.mjs).
+ * runner.mjs: a tiny test runner for the SDK, with no dependencies.
+ *
+ * A test is a named function that makes checks ("asserts"): this value should
+ * equal that one, this call should throw. The runner calls every registered
+ * test and reports which passed. The same tests run in a browser page
+ * (index.html) and from a terminal (run.mjs).
+ *
+ * It's shaped like QUnit, a popular test library, so it should feel familiar:
  *
  *   test('a tag filter', assert => {
  *     assert.equal(toWire(...), 'seq=1042&toTags=odd&effect=flame');
@@ -8,6 +14,7 @@
  */
 
 const registered = [];
+
 
 /**
  * Registers a test. The function may be async.
@@ -19,7 +26,7 @@ export function test (name, fn) {
   registered.push({ name, fn });
 }
 
-/** The checks a test makes. Each failure is recorded, and the test goes on. */
+// The checks a test makes. Each failure is recorded, and the test goes on.
 export class Assert {
   constructor () {
     /** @type {string[]} */
@@ -36,11 +43,14 @@ export class Assert {
    */
   equal (actual, expected, message = '') {
     this.checks++;
-    if (!Object.is(actual, expected)) this.fail(message, `expected ${show(expected)}, got ${show(actual)}`);
+    if (!Object.is(actual, expected)) {
+      this.fail(message, `expected ${show(expected)}, got ${show(actual)}`);
+    }
   }
 
   /**
-   * Deep equality of plain values: objects, arrays, strings, numbers, booleans, null.
+   * Deep equality of plain values: objects, arrays, strings, numbers,
+   * booleans and null.
    *
    * @param {*} actual
    * @param {*} expected
@@ -48,7 +58,9 @@ export class Assert {
    */
   deepEqual (actual, expected, message = '') {
     this.checks++;
-    if (!deepEqual(actual, expected)) this.fail(message, `expected ${show(expected)}, got ${show(actual)}`);
+    if (!deepEqual(actual, expected)) {
+      this.fail(message, `expected ${show(expected)}, got ${show(actual)}`);
+    }
   }
 
   /**
@@ -57,7 +69,9 @@ export class Assert {
    */
   ok (value, message = '') {
     this.checks++;
-    if (!value) this.fail(message, `expected something truthy, got ${show(value)}`);
+    if (!value) {
+      this.fail(message, `expected something truthy, got ${show(value)}`);
+    }
   }
 
   /**
@@ -73,11 +87,13 @@ export class Assert {
       fn();
     } catch (error) {
       if (errorType && !(error instanceof errorType)) {
-        this.fail(message, `expected ${errorType.name}, got ${error?.constructor?.name}: ${error?.message}`);
+        this.fail(message, `expected ${errorType.name}, ` +
+          `got ${error?.constructor?.name}: ${error?.message}`);
       }
       return;
     }
-    this.fail(message, `expected ${errorType ? errorType.name : 'an error'}, but nothing was thrown`);
+    const wanted = errorType ? errorType.name : 'an error';
+    this.fail(message, `expected ${wanted}, but nothing was thrown`);
   }
 
   /**
@@ -91,10 +107,13 @@ export class Assert {
   }
 }
 
+
 /**
  * Runs every registered test, in order.
  *
- * @param {function({name: string, passed: boolean, failures: string[], checks: number}): void} [onResult]
+ * @param {function({
+ *   name: string, passed: boolean, failures: string[], checks: number
+ * }): void} [onResult] called after each test
  * @returns {Promise<{passed: number, failed: number, checks: number}>}
  */
 export async function run (onResult = () => {}) {
@@ -108,14 +127,19 @@ export async function run (onResult = () => {}) {
     } catch (error) {
       assert.fail('threw', `${error?.constructor?.name}: ${error?.message}`);
     }
-    if (assert.checks === 0 && assert.failures.length === 0) assert.fail('', 'made no checks');
+    if (assert.checks === 0 && assert.failures.length === 0) {
+      assert.fail('', 'made no checks');
+    }
     const ok = assert.failures.length === 0;
     ok ? passed++ : failed++;
     checks += assert.checks;
-    onResult({ name, passed: ok, failures: assert.failures, checks: assert.checks });
+    onResult({
+      name, passed: ok, failures: assert.failures, checks: assert.checks,
+    });
   }
   return { passed, failed, checks };
 }
+
 
 /**
  * @param {*} a
@@ -124,7 +148,8 @@ export async function run (onResult = () => {}) {
  */
 function deepEqual (a, b) {
   if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (typeof a !== 'object' || typeof b !== 'object') return false;
+  if (a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   const keysA = Object.keys(a);
   const keysB = Object.keys(b);
@@ -132,13 +157,16 @@ function deepEqual (a, b) {
   return keysA.every(key => Object.hasOwn(b, key) && deepEqual(a[key], b[key]));
 }
 
+
 /**
  * @param {*} value
  * @returns {string} a short readable form for failure messages
  */
 function show (value) {
   if (value === undefined) return 'undefined';
-  if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return String(value);
+  }
   try {
     return JSON.stringify(value);
   } catch {

@@ -1,26 +1,49 @@
 /**
- * The wire format: plain objects to lines and back (docs/WIREFORMAT.md).
+ * wire.mjs: turns plain JavaScript objects into lines of text, and back.
  *
- * Two layers:
+ * Scene Machine devices (LED strips, candles, props) are told what to do with
+ * short messages sent over radio, USB or a plain serial cable. A few words:
+ *
+ * - The wire: whatever carries messages between the page and the devices.
+ *   The "wire format" is the agreed shape of those messages, so every device
+ *   understands every sender.
+ * - A line: one message, written like a web address's query string, without
+ *   the "?": key=value pairs joined by &, such as
+ *     seq=1042&toTags=odd&color=ff3300&effect=flame
+ *   A line is at most 195 bytes, so it fits one radio packet.
+ * - A state: what a device should look like now, given as keys and values
+ *   ({ effect: 'flame', color: '#ff3300' }).
+ * - A filter: which devices a line is for, by name, type or tags. On the wire
+ *   it becomes toName, toType and toTags; no filter means every device.
+ * - seq: a sequence number on every state, always rising, so a device can
+ *   ignore repeats and old news.
+ * - Reserved keys: the keys used for this bookkeeping (seq, the filter, acks,
+ *   events), which a state can't use for its own values.
+ *
+ * There are two layers:
  * - encodeLine() and decodeLine() work on flat objects. They hold every rule
- *   of the format and are what the shared test vectors check.
- * - toWire() and fromWire() are the structured wrappers the SDK uses:
- *   a seq, a filter and values in, the same shape out.
+ *   of the format, and the shared test vectors (docs/test-vectors/) check them.
+ * - toWire() and fromWire() are the friendlier wrappers the rest of the SDK
+ *   uses: a seq, a filter and values in, the same shape out.
  *
  * Nothing here escapes or guesses. A value that can't be written exactly is
  * refused with a TypeError; a line that would be too long, with a RangeError.
+ *
+ * The full rules: docs/WIREFORMAT.md.
  */
 
-/** The most bytes a line may have: one ESP-NOW payload. */
+// The most bytes a line may have: one ESP-NOW payload.
 export const MAX_LINE = 195;
 
-/** Keys the SDK and devices use for their own bookkeeping, in wire order. */
-export const RESERVED = Object.freeze(['seq', 'toName', 'toType', 'toTags', 'ack', 'evt', 'es', 'rep', 'got']);
+// Keys the SDK and devices use for their own bookkeeping, in wire order.
+export const RESERVED = Object.freeze([
+  'seq', 'toName', 'toType', 'toTags', 'ack', 'evt', 'es', 'rep', 'got',
+]);
 
-/** Reserved keys whose values are 32-bit unsigned integers. */
+// Reserved keys whose values are 32-bit unsigned integers.
 const INTEGER_KEYS = new Set(['seq', 'ack', 'es', 'got']);
 
-/** Reserved keys whose values are names: strings, or for toTags a list of them. */
+// Reserved keys whose values are names: strings, or for toTags a list.
 const NAME_KEYS = new Set(['toName', 'toType', 'toTags', 'evt']);
 
 const MAX_UINT32 = 4294967295;
@@ -33,15 +56,16 @@ const KELVIN = /^(\d+(?:\.\d+)?)K$/i;
 const PERCENT = /^(-?\d+(?:\.\d+)?)%$/;
 const LINE_CHARS = /^[A-Za-z0-9._\-=&,%]+$/;
 
-/** Numbers as encodeLine writes them. '-0' is excluded: encodeLine never writes it. */
+// Numbers as encodeLine writes them. Not '-0': encodeLine never writes it.
 const CANONICAL_NUMBER = /^(?!-0$)-?(0|[1-9]\d*)(\.\d*[1-9])?$/;
+
 
 /**
  * Turns a flat object into a line.
  *
- * Keys come out in a fixed order (reserved keys first, in RESERVED order, then
- * the rest sorted by character code), so the same object always gives the
- * same line. Null, undefined and empty arrays are left out.
+ * Keys come out in a fixed order (reserved keys first, in RESERVED order,
+ * then the rest sorted by character code), so the same object always gives
+ * the same line. Null, undefined and empty arrays are left out.
  *
  * @param {Object<string, *>} flat
  * @returns {string}
@@ -49,10 +73,15 @@ const CANONICAL_NUMBER = /^(?!-0$)-?(0|[1-9]\d*)(\.\d*[1-9])?$/;
  * @throws {RangeError} the line would be longer than MAX_LINE
  */
 export function encodeLine (flat) {
-  if (!isPlainObject(flat)) throw new TypeError('encodeLine needs a plain object');
+  if (!isPlainObject(flat)) {
+    throw new TypeError('encodeLine needs a plain object');
+  }
   const keys = Object.keys(flat);
   for (const key of keys) {
-    if (!KEY.test(key)) throw new TypeError(`Bad key "${key}": letters and digits, starting with a letter, at most 12`);
+    if (!KEY.test(key)) {
+      throw new TypeError(`Bad key "${key}": letters and digits, ` +
+        'starting with a letter, at most 12');
+    }
   }
   const reserved = RESERVED.filter(key => keys.includes(key));
   const others = keys.filter(key => !RESERVED.includes(key)).sort();
@@ -62,22 +91,25 @@ export function encodeLine (flat) {
     const text = encodeValue(key, flat[key]);
     if (text !== undefined) parts.push(`${key}=${text}`);
   }
-  if (parts.length === 0) throw new TypeError('A line needs at least one key with a value');
+  if (parts.length === 0) {
+    throw new TypeError('A line needs at least one key with a value');
+  }
 
   const line = parts.join('&');
   if (line.length > MAX_LINE) {
-    throw new RangeError(`Line is ${line.length} bytes, over the ${MAX_LINE} allowed: ${line}`);
+    throw new RangeError(`Line is ${line.length} bytes, ` +
+      `over the ${MAX_LINE} allowed: ${line}`);
   }
   return line;
 }
+
 
 /**
  * Turns a line into a flat object.
  *
  * A value containing commas becomes an array. Canonical numbers become
  * numbers, except in the name keys (toName, toType, toTags, evt), which are
- * always strings; everything else stays a string. Colors, whites and booleans are not
- * guessed: whoever reads a key knows what it means.
+ * always strings; everything else stays a string.
  *
  * @param {string} line
  * @returns {Object<string, (string|number|Array<string|number>)>}
@@ -85,10 +117,17 @@ export function encodeLine (flat) {
  * @throws {RangeError} a line longer than MAX_LINE
  */
 export function decodeLine (line) {
-  if (typeof line !== 'string') throw new TypeError('decodeLine needs a string');
-  if (line.length > MAX_LINE) throw new RangeError(`Line is ${line.length} bytes, over the ${MAX_LINE} allowed`);
+  if (typeof line !== 'string') {
+    throw new TypeError('decodeLine needs a string');
+  }
+  if (line.length > MAX_LINE) {
+    throw new RangeError(`Line is ${line.length} bytes, ` +
+      `over the ${MAX_LINE} allowed`);
+  }
   if (line === '') throw new TypeError('Empty line');
-  if (!LINE_CHARS.test(line)) throw new TypeError(`Line has a character the format never uses: ${line}`);
+  if (!LINE_CHARS.test(line)) {
+    throw new TypeError(`Line has a character the format never uses: ${line}`);
+  }
 
   const flat = {};
   for (const part of line.split('&')) {
@@ -97,53 +136,79 @@ export function decodeLine (line) {
     const key = part.slice(0, eq);
     const text = part.slice(eq + 1);
     if (!KEY.test(key)) throw new TypeError(`Bad key "${key}"`);
-    if (Object.hasOwn(flat, key)) throw new TypeError(`Duplicate key "${key}"`);
-    if (text === '' || text.includes('=')) throw new TypeError(`Bad value for "${key}": "${text}"`);
-    flat[key] = text.includes(',') ? text.split(',').map(item => decodeItem(key, item)) : decodeItem(key, text);
+    if (Object.hasOwn(flat, key)) {
+      throw new TypeError(`Duplicate key "${key}"`);
+    }
+    if (text === '' || text.includes('=')) {
+      throw new TypeError(`Bad value for "${key}": "${text}"`);
+    }
+    flat[key] = text.includes(',')
+      ? text.split(',').map(item => decodeItem(key, item))
+      : decodeItem(key, text);
   }
   return flat;
 }
+
 
 /**
  * Builds the line for one state.
  *
  * @param {object} message
  * @param {number} message.seq the state's sequence number
- * @param {{name?: string, type?: string, tags?: string[]}} [message.filter] whom it's for; {} is every device
+ * @param {{name?: string, type?: string, tags?: string[]}} [message.filter]
+ *   whom it's for; {} is every device
  * @param {Object<string, *>} [message.values] the state's keys and values
  * @param {boolean} [message.ack] ask each device for a "got it"
  * @returns {string}
- * @throws {TypeError|RangeError} as encodeLine, or a bad filter, or a reserved key in values
+ * @throws {TypeError|RangeError} as encodeLine, or a bad filter, or a
+ *   reserved key in values
  */
 export function toWire ({ seq, filter = {}, values = {}, ack = false } = {}) {
-  if (seq === undefined || seq === null) throw new TypeError('toWire needs a seq');
+  if (seq === undefined || seq === null) {
+    throw new TypeError('toWire needs a seq');
+  }
   if (!isPlainObject(filter)) throw new TypeError('filter must be an object');
   if (!isPlainObject(values)) throw new TypeError('values must be an object');
   for (const field of Object.keys(filter)) {
-    if (!['name', 'type', 'tags'].includes(field)) throw new TypeError(`Unknown filter field "${field}"`);
+    if (!['name', 'type', 'tags'].includes(field)) {
+      throw new TypeError(`Unknown filter field "${field}"`);
+    }
   }
   for (const key of Object.keys(values)) {
-    if (RESERVED.includes(key)) throw new TypeError(`"${key}" is reserved and can't be a value`);
+    if (RESERVED.includes(key)) {
+      throw new TypeError(`"${key}" is reserved and can't be a value`);
+    }
   }
 
   const flat = { seq };
   if (filter.name !== undefined) flat.toName = filter.name;
   if (filter.type !== undefined) flat.toType = filter.type;
   if (filter.tags !== undefined) {
-    if (!Array.isArray(filter.tags)) throw new TypeError('filter.tags must be an array, like ["odd"]');
-    if (filter.tags.length === 0) throw new TypeError('filter.tags is empty; leave it out to reach every device');
+    if (!Array.isArray(filter.tags)) {
+      throw new TypeError('filter.tags must be an array, like ["odd"]');
+    }
+    if (filter.tags.length === 0) {
+      throw new TypeError('filter.tags is empty; ' +
+        'leave it out to reach every device');
+    }
     flat.toTags = [...new Set(filter.tags)].sort();
   }
   if (ack) flat.ack = 1;
   return encodeLine({ ...flat, ...values });
 }
 
+
 /**
- * Reads a line into the same shape toWire takes, plus any other reserved keys
- * present (evt, es, rep, got). Works for lines from devices too.
+ * Reads a line into the same shape toWire takes, plus any other reserved
+ * keys present (evt, es, rep, got). Works for lines from devices too.
  *
  * @param {string} line
- * @returns {{filter: {name?: string, type?: string, tags?: string[]}, values: Object<string, *>, seq?: number, ack?: number, evt?: string, es?: number, rep?: *, got?: number}}
+ * @returns {{
+ *   filter: {name?: string, type?: string, tags?: string[]},
+ *   values: Object<string, *>,
+ *   seq?: number, ack?: number, evt?: string, es?: number, rep?: *,
+ *   got?: number
+ * }}
  */
 export function fromWire (line) {
   const flat = decodeLine(line);
@@ -151,12 +216,14 @@ export function fromWire (line) {
   for (const [key, value] of Object.entries(flat)) {
     if (key === 'toName') result.filter.name = value;
     else if (key === 'toType') result.filter.type = value;
-    else if (key === 'toTags') result.filter.tags = Array.isArray(value) ? value : [value];
-    else if (RESERVED.includes(key)) result[key] = value;
+    else if (key === 'toTags') {
+      result.filter.tags = Array.isArray(value) ? value : [value];
+    } else if (RESERVED.includes(key)) result[key] = value;
     else result.values[key] = value;
   }
   return result;
 }
+
 
 /**
  * The text for one value, or undefined to leave the key out.
@@ -169,16 +236,25 @@ function encodeValue (key, value) {
   if (value === null || value === undefined) return undefined;
   if (Array.isArray(value)) {
     if (value.length === 0) return undefined;
-    if (key !== 'toTags' && NAME_KEYS.has(key)) throw new TypeError(`"${key}" takes one name, not a list`);
-    if (INTEGER_KEYS.has(key)) throw new TypeError(`"${key}" takes one number, not a list`);
+    if (key !== 'toTags' && NAME_KEYS.has(key)) {
+      throw new TypeError(`"${key}" takes one name, not a list`);
+    }
+    if (INTEGER_KEYS.has(key)) {
+      throw new TypeError(`"${key}" takes one number, not a list`);
+    }
     return value.map(item => {
-      if (item === null || item === undefined) throw new TypeError(`"${key}" has an empty item`);
-      if (Array.isArray(item)) throw new TypeError(`"${key}" has a list inside a list`);
+      if (item === null || item === undefined) {
+        throw new TypeError(`"${key}" has an empty item`);
+      }
+      if (Array.isArray(item)) {
+        throw new TypeError(`"${key}" has a list inside a list`);
+      }
       return encodeItem(key, item);
     }).join(',');
   }
   return encodeItem(key, value);
 }
+
 
 /**
  * The text for one value or list item.
@@ -190,13 +266,15 @@ function encodeValue (key, value) {
 function encodeItem (key, item) {
   if (INTEGER_KEYS.has(key)) {
     if (!Number.isInteger(item) || item < 0 || item > MAX_UINT32) {
-      throw new TypeError(`"${key}" must be a whole number from 0 to ${MAX_UINT32}`);
+      throw new TypeError(
+        `"${key}" must be a whole number from 0 to ${MAX_UINT32}`);
     }
     return String(item);
   }
   if (NAME_KEYS.has(key)) {
     if (typeof item !== 'string' || !STRING.test(item)) {
-      throw new TypeError(`"${key}" must be a name: letters, digits, ".", "_" and "-"`);
+      throw new TypeError(
+        `"${key}" must be a name: letters, digits, ".", "_" and "-"`);
     }
     return item;
   }
@@ -205,6 +283,7 @@ function encodeItem (key, item) {
   if (typeof item === 'string') return encodeString(key, item);
   throw new TypeError(`"${key}" can't be sent: ${typeof item}`);
 }
+
 
 /**
  * A string value: a color, a white, a percentage, or a plain string.
@@ -215,28 +294,36 @@ function encodeItem (key, item) {
  */
 function encodeString (key, text) {
   if (text.startsWith('#')) {
-    if (!COLOR.test(text)) throw new TypeError(`"${key}": a color is "#rrggbb", got "${text}"`);
+    if (!COLOR.test(text)) {
+      throw new TypeError(`"${key}": a color is "#rrggbb", got "${text}"`);
+    }
     return text.slice(1).toLowerCase();
   }
   const kelvin = KELVIN.exec(text);
   if (kelvin) {
     const k = Number(kelvin[1]);
     if (!Number.isInteger(k) || k < 1000 || k > 10000) {
-      throw new TypeError(`"${key}": a white is a whole number of kelvin from 1000K to 10000K, got "${text}"`);
+      throw new TypeError(`"${key}": a white is a whole number of kelvin ` +
+        `from 1000K to 10000K, got "${text}"`);
     }
     return `${k}k`;
   }
   const percent = PERCENT.exec(text);
   if (percent) {
     const p = Number(percent[1]);
-    if (p < 0 || p > 100) throw new TypeError(`"${key}": a percentage is 0% to 100%, got "${text}"`);
+    if (p < 0 || p > 100) {
+      throw new TypeError(
+        `"${key}": a percentage is 0% to 100%, got "${text}"`);
+    }
     return `${trimDecimals(p.toFixed(2))}%`;
   }
   if (!STRING.test(text)) {
-    throw new TypeError(`"${key}": "${text}" has a character the format can't send (letters, digits, ".", "_" and "-" only)`);
+    throw new TypeError(`"${key}": "${text}" has a character the format ` +
+      'can\'t send (letters, digits, ".", "_" and "-" only)');
   }
   return text;
 }
+
 
 /**
  * A number in canonical form: at most 3 decimals, no exponent, no trailing
@@ -247,10 +334,15 @@ function encodeString (key, text) {
  * @returns {string}
  */
 function formatNumber (key, n) {
-  if (!Number.isFinite(n)) throw new TypeError(`"${key}" must be a finite number`);
-  if (Math.abs(n) >= MAX_MAGNITUDE) throw new TypeError(`"${key}" is too large: ${n}`);
+  if (!Number.isFinite(n)) {
+    throw new TypeError(`"${key}" must be a finite number`);
+  }
+  if (Math.abs(n) >= MAX_MAGNITUDE) {
+    throw new TypeError(`"${key}" is too large: ${n}`);
+  }
   return trimDecimals(n.toFixed(3));
 }
+
 
 /**
  * Drops trailing zeros (and a bare point) from a toFixed() result, and turns
@@ -260,10 +352,13 @@ function formatNumber (key, n) {
  * @returns {string}
  */
 function trimDecimals (text) {
-  let out = text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
+  let out = text.includes('.')
+    ? text.replace(/0+$/, '').replace(/\.$/, '')
+    : text;
   if (out === '-0') out = '0';
   return out;
 }
+
 
 /**
  * One decoded value or list item.
@@ -278,12 +373,16 @@ function decodeItem (key, text) {
   return CANONICAL_NUMBER.test(text) ? Number(text) : text;
 }
 
+
 /**
  * @param {*} value
- * @returns {boolean} whether value is a plain object (not null, an array or a class instance)
+ * @returns {boolean} whether value is a plain object (not null, an array or
+ *   a class instance)
  */
 function isPlainObject (value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }

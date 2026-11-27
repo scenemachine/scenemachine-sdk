@@ -1,6 +1,11 @@
 /**
- * Runs every test from a terminal: node js/tests/run.mjs (Deno and Bun work too).
- * Prints each failure and a summary, and exits with 1 if anything failed.
+ * run.mjs: runs every test from a terminal.
+ *
+ *   node js/tests/run.mjs
+ *
+ * Prints each failure and a summary, and exits with 1 if anything failed, so
+ * scripts and CI can tell. To run the same tests in a browser instead, open
+ * index.html (see CONTRIBUTING.md).
  */
 import './all.mjs';
 import { run } from './runner.mjs';

@@ -1,4 +1,13 @@
 <!doctype html>
+<!--
+  index.html: runs every SDK test in a browser.
+
+  Serve the repository's root with any static server, then open this page:
+    python3 -m http.server 8000
+    http://localhost:8000/js/tests/
+  It runs the same tests as `node js/tests/run.mjs` (the list is in all.mjs)
+  and shows each result on the page.
+-->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -10,7 +19,11 @@
     .pass { color: #1a7f37; }
     .fail { color: #cf222e; }
     .result { margin: 0.25rem 0; }
-    .failure { margin-left: 1.5rem; font-family: ui-monospace, monospace; white-space: pre-wrap; }
+    .failure {
+      margin-left: 1.5rem;
+      font-family: ui-monospace, monospace;
+      white-space: pre-wrap;
+    }
   </style>
 </head>
 <body>
@@ -38,7 +51,8 @@
     });
 
     summary.className = `summary ${totals.failed ? 'fail' : 'pass'}`;
-    summary.textContent = `${totals.passed} passed, ${totals.failed} failed (${totals.checks} checks)`;
+    summary.textContent = `${totals.passed} passed, ` +
+      `${totals.failed} failed (${totals.checks} checks)`;
   </script>
 </body>
 </html>

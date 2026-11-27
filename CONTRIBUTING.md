@@ -14,7 +14,11 @@ Thanks for helping. Scene Machine is a Rabbit Hole Recreation Services project, 
 - **Plain ES modules**, written to run in the browser exactly as committed: no build step, no transpiling.
 - **Zero runtime dependencies.** Tools for releases (generating `.d.ts` files) are fine; nothing a user has to install.
 - **One class per `.mjs` file**, named after the class (`SceneMachine.mjs`); other modules lowercase (`wire.mjs`). Importing a file has no side effects.
+- **Every file starts with a short, friendly introduction**: what the file is for, and the few words someone needs to follow it (what a "line" or a "filter" is), for anyone poking around before they've read the docs. A sentence or two per word, and a pointer to the doc with the full story.
 - **JSDoc on every class and public method**, with types, because that's where TypeScript users and editors get their types. Comments explain why, not what.
+- **One-line comments use `//`**, not `/** … */`. Keep `/** */` for comments with several lines or with tags like `@param` and `@type`.
+- **Two blank lines before each top-level function**, counted from the top of its JSDoc comment, so the comment stays with its function.
+- **Lines are at most 80 characters**, code and comments alike, in `.mjs` and `.html` files. Wrap long calls one argument group per line, and split long messages with `+`. To check: `awk 'length > 80 { print FILENAME ":" FNR }' js/*/*.mjs js/*/*.html`.
 - **No DOM, no globals, no UI** in the SDK. It talks to the page only through its methods and events.
 - **Classes take what they depend on** (the clock, the USB link) so tests can pass fakes. The public API never exposes those hooks; tests use fakes of the browser's own objects.
 
