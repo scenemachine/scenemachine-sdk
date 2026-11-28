@@ -35,6 +35,9 @@ void setup() {
   leds.setPin(LED_PIN);
   leds.setPixels(PIXELS);
   leds.setLayout("grb");       // most strips; if red shows as green, "rgb"
+  // A long strip on its own supply: the most it may draw, in milliamps,
+  // with some headroom (12000 for a 15 A supply).
+  // leds.setPowerLimit(12000);
   me.begin();                  // start listening, and print this board's MAC
 }
 

@@ -75,6 +75,20 @@ class SceneMachineLeds {
   bool setLayout(const char *layout);
 
   /**
+   * The most current the strip may draw, in milliamps, so a long strip
+   * can't ask more of its power supply than it gives: 419 pixels of full
+   * white draw 18 to 25 A. A frame that would draw more is dimmed,
+   * all of it evenly, until it fits. Leave some headroom: 12000 for a
+   * 15 A supply. 0, the default, is no limit.
+   *
+   * The current is an estimate for 5 V WS2812s, using FastLED's figures:
+   * 16 mA for full red, 11 for green, 15 for blue, and 1 for each pixel
+   * when dark. The simulator draws the effect as sent, so the two differ
+   * only while a strip is being held back.
+   */
+  void setPowerLimit(uint32_t milliamps) { powerLimit_ = milliamps; }
+
+  /**
    * Starts showing a new state, fading in over the last one if it has
    * `fade`. A state that names an unknown effect is ignored, with a note
    * on Serial.
@@ -89,10 +103,15 @@ class SceneMachineLeds {
   // microseconds.
   uint32_t lastShowMicros() const { return showMicros_; }
 
+  // About how much current the last frame draws, in milliamps, after any
+  // dimming for setPowerLimit().
+  uint32_t lastMilliamps() const { return milliamps_; }
+
  private:
   bool start();
   void stop();
   bool ready() const;
+  void holdToPowerLimit(uint32_t red, uint32_t green, uint32_t blue);
   static bool sent(rmt_channel_handle_t channel,
                    const rmt_tx_done_event_data_t *event, void *self);
 
@@ -105,6 +124,8 @@ class SceneMachineLeds {
   bool drawn_ = false;            // a frame since the last state
   uint32_t frameAt_ = 0;
   uint32_t showMicros_ = 0;
+  uint32_t powerLimit_ = 0;       // milliamps; 0 for none
+  uint32_t milliamps_ = 0;
 
   uint8_t *pixels_ = nullptr;     // the bytes for the strip, in its order
   rmt_channel_handle_t channel_ = nullptr;

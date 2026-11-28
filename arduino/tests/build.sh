@@ -3,7 +3,22 @@
 # family.
 #
 # Needs arduino-cli with the esp32 core (arduino-cli core install esp32:esp32).
-# Run from anywhere: sh arduino/tests/build.sh
+# Run from anywhere:
+#
+#   sh arduino/tests/build.sh                  everything
+#   sh arduino/tests/build.sh HelloLeds        one sketch, on every board
+#   sh arduino/tests/build.sh HelloLeds c3     one sketch, on one board
+#
+# Words narrow it down: a sketch's name, or a board's short name (s3, c3,
+# c6, or esp32 for the original). With none, it builds everything, as
+# before a commit.
+#
+# Why is it slow, and what helps? Each build compiles the library and the
+# sketch for one chip, and there are 4 chips. The boards build at the same
+# time, each one's sketches in turn, and each keeps its build folder, so a
+# second run only recompiles what changed. While experimenting, build just
+# the sketch and board in hand; build everything before a commit.
+#
 # Prints each build's result, and exits with 1 if any failed.
 
 set -u
@@ -12,19 +27,53 @@ library=$(dirname "$here")
 out=${TMPDIR:-/tmp}/scenemachine-build
 
 # One board per family (docs/HUB.md, "Hub boards"), with the USB settings
-# each needs.
+# each needs, each after its short name.
 boards="
-esp32:esp32:XIAO_ESP32S3:USBMode=hwcdc
-esp32:esp32:esp32c3:CDCOnBoot=cdc
-esp32:esp32:XIAO_ESP32C6
-esp32:esp32:esp32
+s3=esp32:esp32:XIAO_ESP32S3:USBMode=hwcdc
+c3=esp32:esp32:esp32c3:CDCOnBoot=cdc
+c6=esp32:esp32:XIAO_ESP32C6
+esp32=esp32:esp32:esp32
 "
 
-failed=0
+# Every sketch: a folder with a .ino of its own name.
+sketches=""
 for sketch in "$library"/examples/*/ "$library"/tests/*/; do
   name=$(basename "$sketch")
-  [ -f "$sketch$name.ino" ] || continue   # a folder that isn't a sketch
-  for fqbn in $boards; do
+  [ -f "$sketch$name.ino" ] && sketches="$sketches $name"
+done
+
+# Sort the words into sketches and boards.
+want_sketches=""
+want_boards=""
+for word in "$@"; do
+  found=0
+  for name in $sketches; do
+    if [ "$word" = "$name" ]; then
+      want_sketches="$want_sketches $name"
+      found=1
+    fi
+  done
+  for board in $boards; do
+    if [ "$word" = "${board%%=*}" ]; then
+      want_boards="$want_boards $board"
+      found=1
+    fi
+  done
+  if [ $found = 0 ]; then
+    echo "No sketch or board called $word. Sketches:$sketches;" \
+      "boards: s3 c3 c6 esp32"
+    exit 1
+  fi
+done
+[ -n "$want_sketches" ] || want_sketches=$sketches
+[ -n "$want_boards" ] || want_boards=$boards
+
+# Builds one board's sketches in turn, writing each result to a file.
+build_board() {
+  fqbn=${1#*=}
+  for name in $want_sketches; do
+    sketch="$library/examples/$name/"
+    [ -d "$sketch" ] || sketch="$library/tests/$name/"
     dir="$out/$name/$(echo "$fqbn" | tr ':=' '__')"
     mkdir -p "$dir"
     if arduino-cli compile --fqbn "$fqbn" --library "$library" \
@@ -32,8 +81,20 @@ for sketch in "$library"/examples/*/ "$library"/tests/*/; do
       echo "ok    $name  $fqbn"
     else
       echo "FAIL  $name  $fqbn  (see $dir.log)"
-      failed=1
     fi
-  done
+  done > "$out/$(echo "$fqbn" | tr ':=' '__').result"
+}
+
+mkdir -p "$out"
+for board in $want_boards; do
+  build_board "$board" &
+done
+wait
+
+failed=0
+for board in $want_boards; do
+  result="$out/$(echo "${board#*=}" | tr ':=' '__').result"
+  cat "$result"
+  grep -q '^FAIL' "$result" && failed=1
 done
 exit $failed

@@ -170,6 +170,7 @@ void loop() {
 |---|---|
 | `leds.setPin(4)`, `leds.setPixels(3)`, `leds.setLayout("grb")` | Where the strip is, how long, and the order it takes its colors in. Set when the sketch runs, so one firmware drives any strip, from a 3-pixel candle to a room. |
 | `leds.setState(me)` | Starts showing the state: its `effect`, colors and levels, fading in over what's showing for `fade` milliseconds. An unknown effect is ignored, with a note on Serial. A state that looks just like the one showing changes nothing, so the page's repeats don't restart a throb. |
+| `leds.setPowerLimit(12000)` | The most current the strip may draw, in milliamps; a frame that would draw more is dimmed evenly until it fits. For long strips: 419 pixels of full white draw 18 to 25 A. Leave headroom (12000 for a 15 A supply). It's an estimate for 5 V WS2812s; no limit unless set. |
 | `leds.draw()` | Draws a frame if one is due, at most 30 a second, and otherwise returns at once. Call it every loop. |
 
 **Effects are a function of the time.** Every pixel is worked out from the state and how long it has been showing, and nothing else, so the same moment always looks the same: on a strip, in the [simulator](../js/README.md#simulated-leds), or in a test. A slow frame can't make them drift apart.
@@ -219,6 +220,12 @@ Compile every sketch, examples and test tools, for every hub family (needs `ardu
 
 ```
 sh arduino/tests/build.sh
+```
+
+The four boards build at the same time, and a second run only recompiles what changed. While experimenting, name just what's in hand: a sketch, a board (`s3`, `c3`, `c6` or `esp32`), or both:
+
+```
+sh arduino/tests/build.sh HelloLeds c3
 ```
 
 Then flash Hub onto one board and Listener onto another, both on this computer's USB, and run the checks (needs Python 3 and `pip install pyserial`):

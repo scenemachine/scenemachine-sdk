@@ -83,8 +83,8 @@
         pixels, and compare the two side by side.</li>
     </ul>
     <h2>How it works</h2>
-    <p>Both strips carry the tag <code>candle</code>, so one call reaches
-      them both: <code>sm.set({ tags: ['candle'] }, { effect: 'flame',
+    <p>Both strips are of type <code>led</code>, so one call reaches
+      them both: <code>sm.set({ type: 'led' }, { effect: 'flame',
       fade: 2000 })</code>. The real one hears it over the radio and
       animates it itself. The simulated one is a device too, from
       <code>SimulatedLedsPlugin</code>, and runs the very same effects in
@@ -173,7 +173,6 @@
 <script type="module">
 import { SceneMachine, SimulatedLedsPlugin } from '../../js/index.mjs';
 
-const NAME = 'my-hello-leds';    // the name in the sketch's setName()
 const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
 const $ = id => document.getElementById(id);
 const leds = new SimulatedLedsPlugin();
@@ -199,16 +198,18 @@ $('connect').onclick = () => sm.connect().catch(error => {
 
 
 // The devices: the simulated strip, and the real one once its MAC is known.
-// Both have the tag "candle", so one set() reaches both.
+// Both are of type "led", so one set() reaches both, whatever the sketch
+// named its board or tagged it.
 function loadDevices () {
   const devices = [{
     id: 'simulated-strip', plugin: 'simulated-leds', name: 'simulated-strip',
-    type: 'led', tags: ['candle'], data: { pixels: Number($('pixels').value) },
+    type: 'led', data: { pixels: Number($('pixels').value) },
   }];
   if (mac) {
     devices.push({
-      id: mac, plugin: 'scenemachine', name: NAME, type: 'led',
-      tags: ['candle'],
+      // The name is only this page's label: set() reaches the board by its
+      // type. (A confirmed send, with acks, would need the sketch's name.)
+      id: mac, plugin: 'scenemachine', name: 'real-strip', type: 'led',
     });
   }
   sm.loadDevices(devices);
@@ -237,7 +238,7 @@ $('mac-form').onsubmit = event => {
 function useMac (typed) {
   mac = typed;
   $('mac').value = typed;
-  $('device').textContent = `Sending to ${NAME} at ${typed}, too.`;
+  $('device').textContent = `Sending to the board at ${typed}, too.`;
   loadDevices();
 }
 
@@ -264,7 +265,7 @@ sizeCanvas();
 addEventListener('resize', sizeCanvas);
 
 
-// The effect buttons: each sends one state to everything tagged "candle".
+// The effect buttons: each sends one state to every LED device.
 // An example's state is written on its button.
 for (const button of document.querySelectorAll('.effect')) {
   button.onclick = () => {
@@ -279,7 +280,7 @@ for (const button of document.querySelectorAll('.effect')) {
     if (brightness !== 1) state.brightness = brightness;
     const fade = Number($('fade').value);
     if (fade > 0) state.fade = fade;
-    sm.set({ tags: ['candle'] }, state);
+    sm.set({ type: 'led' }, state);
     $('sent').textContent = `Sent ${JSON.stringify(state)}`;
   };
 }

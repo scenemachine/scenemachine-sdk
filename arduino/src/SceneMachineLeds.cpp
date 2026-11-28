@@ -24,6 +24,12 @@ static const uint16_t LONG_TICKS = 8;
 // The latch, in microseconds. Older WS2812s need 50; newer ones 280.
 static const uint32_t LATCH_MICROS = 300;
 
+// A WS2812's current, in milliamps: each color at full, and a dark pixel.
+static const uint32_t RED_MA = 16;
+static const uint32_t GREEN_MA = 11;
+static const uint32_t BLUE_MA = 15;
+static const uint32_t DARK_MA = 1;
+
 
 void SceneMachineLeds::setPin(int pin) {
   pin_ = pin;
@@ -153,6 +159,27 @@ bool SceneMachineLeds::ready() const {
 }
 
 
+/**
+ * Works out the frame's current from its colors' totals, and dims the
+ * whole frame if that's over the limit. Dark pixels draw their 1 mA
+ * whatever happens, so only the lit part is dimmed.
+ */
+void SceneMachineLeds::holdToPowerLimit(uint32_t red, uint32_t green,
+                                        uint32_t blue) {
+  uint32_t dark = count_ * DARK_MA;
+  uint32_t lit = (red * RED_MA + green * GREEN_MA + blue * BLUE_MA) / 255;
+  milliamps_ = dark + lit;
+  if (powerLimit_ == 0 || milliamps_ <= powerLimit_ || lit == 0) return;
+
+  uint32_t allowed = powerLimit_ > dark ? powerLimit_ - dark : 0;
+  uint8_t scale = (uint64_t)allowed * 255 / lit;
+  for (uint32_t i = 0; i < (uint32_t)count_ * 3; i++) {
+    pixels_[i] = SceneMachineMath::scale8(pixels_[i], scale);
+  }
+  milliamps_ = dark + lit * scale / 255;
+}
+
+
 void SceneMachineLeds::draw() {
   if (pin_ < 0 || count_ == 0 || failed_) return;
   if (!started_ && !start()) return;
@@ -167,13 +194,20 @@ void SceneMachineLeds::draw() {
 
   uint32_t began = micros();
   layers_.tidy(now);
+  uint32_t red = 0;
+  uint32_t green = 0;
+  uint32_t blue = 0;
   for (uint16_t i = 0; i < count_; i++) {
     SceneMachineColor c = layers_.draw(now, i, count_);
     uint8_t *pixel = pixels_ + i * 3;
     pixel[order_[0]] = c.r;
     pixel[order_[1]] = c.g;
     pixel[order_[2]] = c.b;
+    red += c.r;
+    green += c.g;
+    blue += c.b;
   }
+  holdToPowerLimit(red, green, blue);
 
   rmt_transmit_config_t once = {};
   sending_ = true;
