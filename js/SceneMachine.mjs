@@ -234,15 +234,17 @@ export class SceneMachine {
 
   /**
    * Names the hub after its room. The room is kept on the hub, and given
-   * to every device paired through it. A USB name and landing page (name,
-   * url) need a USB-OTG hub, which isn't built yet (docs/HUB.md), so for
-   * now they come back in unsupported.
+   * to every device paired through it; a new name is sent to the devices
+   * already paired here too (missed lists any that didn't answer). A USB
+   * name and landing page (name, url) need a USB-OTG hub, which isn't
+   * built yet (docs/HUB.md), so for now they come back in unsupported.
    *
    * @example
    * await sm.setHubIdentity({ room: 'choshu-north' });
    *
    * @param {{room?: string, name?: string, url?: string}} identity
-   * @returns {Promise<{hub: object, unsupported: string[]}>}
+   * @returns {Promise<{hub: object, unsupported: string[],
+   *   missed: string[]}>}
    * @throws {TypeError} a room that isn't a name (letters, digits, . _ -)
    * @throws {RangeError} code 'too-long': a room over 32 characters, a
    *   name over 60 or a URL over 200
@@ -265,7 +267,14 @@ export class SceneMachine {
       throw new TypeError('A room is letters, digits, ".", "_" and "-"');
     }
     const unsupported = [];
-    if (room !== undefined) await this.#hub.command(`room=${room}`);
+    let missed = [];
+    if (room !== undefined) {
+      const before = this.#hub.report?.room;
+      await this.#hub.command(`room=${room}`);
+      if (room !== '' && room !== before) {
+        missed = await this.#room.renameRoom(room);
+      }
+    }
     for (const [key, value] of Object.entries({ name, url })) {
       if (value === undefined) continue;
       try {
@@ -275,7 +284,7 @@ export class SceneMachine {
         unsupported.push(key);
       }
     }
-    return { hub: this.hub, unsupported };
+    return { hub: this.hub, unsupported, missed };
   }
 
   /**
@@ -353,8 +362,8 @@ export class SceneMachine {
     return this.#room.removeDevice(name);
   }
 
-  async checkFirmware () { throw notYet('checkFirmware', 10); }
-  async updateFirmware () { throw notYet('updateFirmware', 10); }
+  async checkFirmware () { throw notYet('checkFirmware', 11); }
+  async updateFirmware () { throw notYet('updateFirmware', 11); }
 
   // Fires "hub-changed", once per real change. A hub that restarted counts
   // as a change even if nothing else did.

@@ -174,11 +174,12 @@ hub → device:    unpair=1                               (you're in no room now
 - **`iam=<nickname>`** is the answer: the device's nickname, made from its MAC (`cheerful-coral-ghost`, [below](#nicknames)), its chip (`board`), the library's version (`lib`), its `type`, and whose it is: `paired=here` (this hub's), `other` (another hub's, with that hub's `room`), or `none`. Then come its settings.
 - **`cfg=<part>&of=<parts>`** carries the device's settings, in as many messages as they need: its `name` and `tags`, and its own, like a strip's `pixels`. A setting with no value (no tags) is left out.
 - **`blink=1`** makes it blink for 3 seconds (`blink=0` stops). Any hub may ask, so a page can show which board is which before claiming one.
-- **`pair=1&room=<room>`** claims it for the sender's room: it keeps that hub's MAC and the room's name in flash, takes states only from that hub from then on, and starts its `seq` fresh. Any hub may send it, even to a device another room has (the page asks first); [security](../ROADMAP.md) is milestone 8's.
+- **`pair=1&room=<room>`** claims it for the sender's room: it keeps that hub's MAC and the room's name in flash, takes states only from that hub from then on, and starts its `seq` fresh. Any hub may send it, even to a device another room has (the page asks first); from milestone 9, only an unpaired device can be paired ([SECURITY.md](SECURITY.md#taking-a-device)).
+- **`room=<room>`**, alone, tells a paired device its room was renamed, so another room's page names it right. Only its own hub can send it; `sm.setHubIdentity()` sends it to every device paired here when the room's name changes.
 - **`unpair=1`** lets it go: no room, and every setting back to the sketch's default.
 - **`cfg=1` with settings** changes them, at once. `keep=1` also writes them to flash, with any changed before without it, so a page can try a length out and then save it. `reset=<keys>` puts settings back to the sketch's defaults, and `clear=tags` empties the tags, since a message can't carry an empty value. The device answers with all its settings as they now are.
 
-**Whom a device obeys.** A device in no room obeys any hub. Once paired, it obeys only its own hub, for states, settings and unpairing; any hub can still ask `who`, ask it to blink, or pair it. A message typed on its USB port is always obeyed, so a board can be unpaired by hand (`unpair=1` in the Serial Monitor).
+**Whom a device obeys.** A device in no room obeys any hub. Once paired, it obeys only its own hub, for states, settings and unpairing; any hub can still ask `who`, ask it to blink, or pair it. A message typed on its USB port is always obeyed, so a board can be unpaired by hand (`unpair=1` in the Serial Monitor). None of this is signed yet, so it stops accidents, not someone forging a hub's MAC; signed messages, with only unpaired devices able to pair, come with milestone 9 ([SECURITY.md](SECURITY.md)).
 
 **Settings** are kept with the device, not the page. A device's settings are its name, its tags, and whatever its sketch adds (`me.addSetting("threshold", 40)`); a strip adds five ([SceneMachineLeds.h](../arduino/src/SceneMachineLeds.h)):
 
@@ -198,7 +199,7 @@ What the sketch sets is each one's default; what the page sets wins, and stays a
 
 Every board has a nickname from the moment it starts, three words made from its MAC: an adjective, a color, material, place or weather (`crystal`, `swamp`, `storm`), and a noun: an animal, a fantasy creature or an adventurer (`otter`, `griffin`, `ninja`), like `cheerful-coral-ghost`. Each word is one byte of the MAC's last three, the part that's different on every chip a maker sells, from a list of 256 ([`docs/test-vectors/names.json`](test-vectors/names.json), which both the Arduino library and the JS SDK are held to). Each list is the 256 most common words of its kind that suit, ranked by how often they're used in English (the `wordfreq` library's scores), with short words favored, so a nickname is easy to read aloud and spell. So nothing is stored, two boards of the same make never share one, and a nickname reads back to its MAC. A device goes by its nickname until the page or its sketch gives it a name.
 
-Firmware chunks get their messages with updates ([roadmap](../ROADMAP.md), milestone 10).
+Firmware chunks get their messages with updates ([roadmap](../ROADMAP.md), milestone 11).
 
 ## Tested to death
 

@@ -302,6 +302,30 @@ export class Room {
   }
 
   /**
+   * Gives every device paired here the room's new name, after the hub's
+   * was changed. Devices that don't answer keep the old one, which only
+   * another room's setup page would show.
+   *
+   * @param {string} room
+   * @returns {Promise<string[]>} the names of devices that didn't answer
+   */
+  async renameRoom (room) {
+    const missed = [];
+    await Promise.all(this.#registry.list().map(async device => {
+      const plugin = this.#plugins.get(device.plugin);
+      if (typeof plugin?.renameRoom !== 'function') return;
+      try {
+        this.#setUp(await plugin.renameRoom(this.#hubFor(plugin), device,
+          { room, clock: this.#clock }));
+      } catch (error) {
+        if (error.code !== 'no-answer' && error.code !== 'lost') throw error;
+        missed.push(device.name);
+      }
+    }));
+    return missed;
+  }
+
+  /**
    * Lets a device go: it leaves the room, and its settings are back to the
    * sketch's.
    *

@@ -28,4 +28,4 @@ python3 -m http.server 8000
 
 They will also run live on the project's GitHub Pages site, which serves this repository as it is.
 
-You'll need Chrome or Edge on a laptop, desktop or Chromebook, and a hub on USB ([flashing one](../arduino/README.md#building-the-hub)). Android joins with WebUSB in milestone 11.
+You'll need Chrome or Edge on a laptop, desktop or Chromebook, and a hub on USB ([flashing one](../arduino/README.md#building-the-hub)). Android joins with WebUSB in milestone 12.

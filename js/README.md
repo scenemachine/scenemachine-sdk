@@ -111,7 +111,7 @@ Every device has a **record**: who it is (`id`, `plugin`), what you call it (`na
 
 **A device keeps its own name, tags and settings.** `addDevice()` stores them on the device itself, in flash, along with its hub's MAC, and the device obeys only that hub from then on. Every state then goes out as one broadcast addressed by name, type or tags, and each device decides for itself whether it's meant: a strip tagged `odd` acts on "strips tagged odd" and ignores the rest.
 
-**So the devices are the record of the room.** When a hub connects, the SDK asks who's there, and the devices paired with that hub join `sm.devices`, as they describe themselves; `devices-changed` fires. A page doesn't have to save anything for our own devices. (Other brands' bulbs can't keep anything, so with their plugins, in milestone 9, a page will save their records and load them with `loadDevices()`. Simulated strips are loaded that way today.)
+**So the devices are the record of the room.** When a hub connects, the SDK asks who's there, and the devices paired with that hub join `sm.devices`, as they describe themselves; `devices-changed` fires. A page doesn't have to save anything for our own devices. (Other brands' bulbs can't keep anything, so with their plugins, in milestone 10, a page will save their records and load them with `loadDevices()`. Simulated strips are loaded that way today.)
 
 ### State, not commands
 
@@ -217,13 +217,13 @@ new SceneMachine({
 
 | Method | Returns | What it does |
 |---|---|---|
-| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 11; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
+| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 12; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
 | `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to ESP32 boards that can be hubs) and connects to the board picked, if it answers like a hub. Must be called from a click. Only needed once: after that the page reconnects by itself ([Connecting](#connecting)). Rejects with `err.code`: `cancelled`, `busy`, `not-a-hub`, `lost` or `no-usb`. |
 | `disconnect()` | `Promise<void>` | Closes the hub; stops reconnecting until `connect()` again. |
 | `connected` | `boolean` | Whether a hub is connected and answering. |
 | `hub` | `object \| null` | The hub's own report ([HUB.md, "The report"](../docs/HUB.md#the-report)): `{ kind, protocol, firmware, chip, usb, mac, channel, queue, room, ... }`, plus `via`, the USB API in use. `usb` is how the board connects (`otg`, `jtag` or `bridge`), which decides what it can do ([HUB.md](../docs/HUB.md#hub-boards)). `null` while no hub is connected. |
 | `problem` | `string \| null` | Why there's no hub, as a code ([Connecting](#connecting)); `null` while one is connected. |
-| `setHubIdentity({ name, room, url })` | `Promise<{ hub, unsupported }>` | Names the hub after its room. The room (letters, digits, `.`, `_`, `-`, up to 32) is kept on every hub, and given to each device paired through it. The USB name and plug-in landing page need the hub's USB-OTG firmware, not built yet, so for now they come back in `unsupported`. Rejects with `err.code = 'too-long'` for a room over 32, a name over 60 or a URL over 200 characters. |
+| `setHubIdentity({ name, room, url })` | `Promise<{ hub, unsupported, missed }>` | Names the hub after its room. The room (letters, digits, `.`, `_`, `-`, up to 32) is kept on every hub, and given to each device paired through it; a new name is sent to the devices already paired here, and any that didn't answer come back in `missed`. The USB name and plug-in landing page need the hub's USB-OTG firmware, not built yet, so for now they come back in `unsupported`. Rejects with `err.code = 'too-long'` for a room over 32, a name over 60 or a URL over 200 characters. |
 | `loadDevices(records)` | `void` | Replaces the device list with records your page keeps, such as simulated strips (no event). Our own devices join by themselves when a hub connects. |
 | `devices` | `object[]` | A copy of every device record, live fields included. |
 | `device(name)` | `object \| undefined` | One record by name. |

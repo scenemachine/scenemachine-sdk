@@ -194,6 +194,22 @@ export class SceneMachinePlugin {
   }
 
   /**
+   * Tells a device paired here that its room was renamed, so another
+   * room's setup page names it right.
+   *
+   * @param {object} hub
+   * @param {object} device
+   * @param {object} options
+   * @param {string} options.room the new name
+   * @param {object} options.clock
+   * @returns {Promise<object>} the device as it now says it is
+   */
+  async renameRoom (hub, device, { room, clock }) {
+    return this.#setup(hub, clock, device.id, [encodeMessage({ room })],
+      'here');
+  }
+
+  /**
    * Changes some of a device's settings: name, tags, and its own (a strip's
    * pixels, order, power, reversed and window). They apply at once; with
    * keep, the device also writes them to flash, so they last.

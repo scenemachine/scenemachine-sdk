@@ -267,6 +267,23 @@ test('setup: with no hub, setting up fails with lost', async assert => {
   assert.equal(error.code, 'lost');
 });
 
+test('setup: a renamed room reaches the devices paired here',
+  async assert => {
+    const { room, hub, clock, a, b } = setupRoom();
+    const found = await settled(clock, room.discover());
+    await settled(clock, room.addDevice(found.find(f => f.id === MAC_A),
+      { name: 'ceiling' }));
+    b.silent = true;
+    room.loadDevices([...room.devices, { id: MAC_B, plugin: 'scenemachine',
+      name: 'gone', type: 'led' }]);
+    const missed = await settled(clock, room.renameRoom('cellar'));
+    assert.equal(hub.sent.filter(s => s.to === MAC_A).at(-1).message,
+      'room=cellar');
+    assert.equal(a.room, 'cellar');
+    assert.deepEqual(missed, ['gone']);
+    assert.equal(b.room, null, 'never paired, never told');
+  });
+
 // ---- Simulated strips are set up the same way ----
 
 function simRoom () {

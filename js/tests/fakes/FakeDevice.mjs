@@ -77,6 +77,10 @@ export class FakeDevice {
     return this.#pairedTo !== null;
   }
 
+  get room () {
+    return this.#room;
+  }
+
   /**
    * Pairs it with another hub, as if that room had taken it.
    *
@@ -114,6 +118,10 @@ export class FakeDevice {
       this.#answerWho(from);
     } else if (!mine) {
       // Paired elsewhere: the rest is only for its own hub.
+    } else if (said.room !== undefined && Object.keys(said).length === 1) {
+      if (this.#pairedTo === null) return;
+      this.#room = said.room;
+      this.#answerWho(from);
     } else if (said.unpair === 1) {
       this.#pairedTo = null;
       this.#room = null;

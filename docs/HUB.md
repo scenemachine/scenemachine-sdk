@@ -136,7 +136,7 @@ The hub describes itself in one `hub` event:
 | `chip` | `esp32s3` | the chip family: `esp32s3`, `esp32c3`, `esp32c6`, `esp32`, ... |
 | `usb` | `jtag` | how it reaches USB: `otg`, `jtag` or `bridge` ([Hub boards](#hub-boards)) |
 | `mac` | `02:00:00:00:00:0A` | its radio's MAC; devices store it when paired |
-| `channel` | `1` | its radio channel, fixed at 1 until the hub joins a venue's Wi-Fi, which decides it ([roadmap](../ROADMAP.md), milestone 9) |
+| `channel` | `1` | its radio channel, fixed at 1 until the hub joins a venue's Wi-Fi, which decides it ([roadmap](../ROADMAP.md), milestone 10) |
 | `queue` | `8` | how many requests it holds at a time: the SDK's limit for unanswered requests |
 | `room` | `choshu-north` | the room it belongs to, set by the page (`hub room=`), or `""` |
 | `radio` | `true` | whether the radio started |
@@ -172,12 +172,12 @@ The SDK reaches the hub over WebSerial or WebUSB, behind one internal interface 
 
 The rule lives in one function (`UsbLink.choose()`), so it can change as real devices are tested, with no change to the API.
 
-**One chooser, never two** (milestone 11, with WebUSB). On a browser with both APIs, `connect()` opens the WebUSB chooser filtered to hubs with our vendor interface. If the user cancels and WebSerial exists, the next `connect()` opens the WebSerial chooser.
+**One chooser, never two** (milestone 12, with WebUSB). On a browser with both APIs, `connect()` opens the WebUSB chooser filtered to hubs with our vendor interface. If the user cancels and WebSerial exists, the next `connect()` opens the WebSerial chooser.
 
 **The rest:**
 
 - **Chooser filters:** one list, covering every kind of hub: Espressif's vendor id `0x303A` (S3, C3, C6), and the USB-to-serial chips on original ESP32 boards (Silicon Labs `0x10C4`, WCH `0x1A86`, FTDI `0x0403`). Later, our own product id for S3 hubs. For WebUSB, the vendor interface's class. The filter only narrows the list: the SDK confirms it's a hub from the hub's own `hub status` reply, and closes anything that doesn't answer like one.
-- **Reconnect** (WebSerial, milestone 4): when the page starts, and when a port is plugged in, the SDK opens each port this browser already has permission for and asks `hub status`. It keeps the first one that answers like a hub and closes the rest. Why open them all? WebSerial can't tell boards apart before opening them: every C3, C6 and S3 on its built-in port reports the same vendor and product ids, and there's no serial number. And the browser may remember boards that aren't hubs at all, like a candle you flashed, or a board on the desk being charged. A plug-in event while a hub is already open is ignored. (WebUSB, in milestone 11, will add its own devices to the same search.)
+- **Reconnect** (WebSerial, milestone 4): when the page starts, and when a port is plugged in, the SDK opens each port this browser already has permission for and asks `hub status`. It keeps the first one that answers like a hub and closes the rest. Why open them all? WebSerial can't tell boards apart before opening them: every C3, C6 and S3 on its built-in port reports the same vendor and product ids, and there's no serial number. And the browser may remember boards that aren't hubs at all, like a candle you flashed, or a board on the desk being charged. A plug-in event while a hub is already open is ignored. (WebUSB, in milestone 12, will add its own devices to the same search.)
 - **Reading:** `decoder.decode(value, { stream: true })`, split on `\n`, drop a trailing `\r`, and keep the unfinished tail for the next chunk.
 - **Ignore everything before the first answer.** After opening, every line that arrives before the hub's answer to the SDK's own `hub status` is old news (below), and is dropped.
 - **Teardown** on disconnect or error: cancel the reader, release both stream locks, close the port. Then fire `hub-changed` with `connected: false` and wait for a replug.
@@ -242,7 +242,7 @@ Tested on a XIAO ESP32-S3 with Chrome on macOS:
 - Early boot logs don't reach the computer.
 - Windows caches device names.
 
-**WebUSB needs one more piece:** on macOS and Windows the operating system claims the serial interface, so WebUSB can list the hub but not open it. The hub firmware needs a second, vendor-specific interface carrying the same lines, plus the Microsoft descriptor so Windows binds it without a driver ([roadmap](../ROADMAP.md), milestone 11).
+**WebUSB needs one more piece:** on macOS and Windows the operating system claims the serial interface, so WebUSB can list the hub but not open it. The hub firmware needs a second, vendor-specific interface carrying the same lines, plus the Microsoft descriptor so Windows binds it without a driver ([roadmap](../ROADMAP.md), milestone 12).
 
 Only S2 and S3 chips have a USB-OTG controller. Other hubs keep their fixed USB name and can't offer WebUSB, and that's fine: they work over WebSerial with everything else ([Hub boards](#hub-boards)).
 
@@ -261,7 +261,7 @@ What that gives a room:
 - **The right hub, by name.** The WebSerial chooser shows "Scene Machine - Choshu North (cu.usbmodem...)", the WebUSB chooser just "Scene Machine - Choshu North". A desk with several hubs on it sorts itself out.
 - **Plugging in opens the room.** Chrome's notification reads "Scene Machine - Choshu North detected", and clicking it opens that room's page, not a home page.
 - **A guard against the wrong hub.** If Gaming Room's hub is plugged in where Choshu North is expected, the SDK knows before anything is sent ([JS SDK](../js/README.md#the-hubs-identity)).
-- **Devices know whose they are.** A device paired through the hub keeps its room's name, so another room's setup page can say "This belongs to choshu-north", and a replacement hub given the same room can take back all its devices at once ([ARCHITECTURE.md](ARCHITECTURE.md#hub-pairing-and-updates), decision 12).
+- **Devices know whose they are.** A device paired through the hub keeps its room's name (and is told the new one if it changes), so another room's setup page can say "This belongs to choshu-north", and a replacement hub given the same room can take back all its devices at once ([ARCHITECTURE.md](ARCHITECTURE.md#hub-pairing-and-updates), decision 12).
 
 How it's set, from the page (`sm.setHubIdentity()`):
 

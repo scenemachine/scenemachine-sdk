@@ -94,6 +94,7 @@ Scene Machine isn't the only way to bring a room to life, and some of these are 
 - [The hub](docs/HUB.md): its firmware and how the browser talks to it.
 - [Effects](docs/EFFECTS.md): the standard LED effects (draft).
 - [Architecture](docs/ARCHITECTURE.md): the decisions behind it all, and why.
+- [Security](docs/SECURITY.md): what could go wrong over the radio, and what stops it.
 - [Vocabulary](docs/VOCAB.md): what each word means here.
 - [Examples](examples/README.md): small web pages that show each piece working.
 - [Contributing](CONTRIBUTING.md) and the [roadmap](ROADMAP.md).

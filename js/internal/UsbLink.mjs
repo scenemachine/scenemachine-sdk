@@ -59,7 +59,7 @@ const MESSAGES = Object.freeze({
 
 /**
  * Which USB API this browser offers for reaching a hub. Only WebSerial for
- * now; WebUSB comes in milestone 11 (ROADMAP.md).
+ * now; WebUSB comes in milestone 12 (ROADMAP.md).
  *
  * @param {object} [navigator] globalThis.navigator
  * @returns {'webserial'|null}

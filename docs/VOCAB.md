@@ -62,6 +62,9 @@ What each word means in these docs. When a word here is used elsewhere, it means
 - **Pair:** add a device to the room, with no button on the device. It keeps its hub's MAC and the room's name, and from then on obeys only that hub. **Unpair** lets it go.
 - **Nickname:** the name every board has from the start, three words made from its MAC, like `cheerful-coral-ghost` ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#nicknames)). A device goes by it until it's given a name.
 - **Setting:** something about a device the page can change and the device keeps in flash: its name and tags, a strip's `pixels`, `order`, `power`, `reversed` and `window`, or a sketch's own (`me.addSetting()`). The sketch gives each one's default; what the page sets wins. **Keep** means writing them to flash, so they last; a setting can be changed without keeping it, to try it out.
+- **Signature:** a short tag on a message, worked out from its exact text and the room key, which proves it came from someone with the key ([SECURITY.md](SECURITY.md#signatures)). Coming with milestone 9.
+- **Room key:** the secret a hub and its paired devices share, to sign and check messages. The hub makes it, and hands it to each device at pairing.
+- **Counter:** a number on every signed message that only goes up (`seq` on states, `ctr` on the rest), so a recording played back is recognized as old.
 - **Window:** where one strip sits in a longer run made of several, each on its own board: its start and the run's whole length, so effects draw across the whole run.
 - **Hub identity:** the name, room id and landing page a hub stores, so it shows up under its room's name and the SDK can tell it's the right hub ([HUB.md](HUB.md#the-hubs-identity)).
 - **Manifest:** the small JSON file listing the latest firmware for each kind of device and board ([Firmware updates](../js/README.md#firmware-updates)).

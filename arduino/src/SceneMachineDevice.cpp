@@ -413,6 +413,8 @@ void SceneMachineDevice::take(const char *text, size_t len,
  * - `blink=1` (or 0 to stop): blink for SM_BLINK_MS.
  * - `pair=1&room=<room>`: belong to the sender's room from now on.
  * - `unpair=1`: belong to no room, with every setting back to its default.
+ * - `room=<room>` alone: the room was renamed; keep the new name. Only
+ *   from its own hub, and only once paired.
  * - `cfg=1` with settings: change them, `keep=1` to keep them in flash,
  *   `reset=<keys>` to put some back to their defaults, `clear=tags` for no
  *   tags (a message can't carry an empty value). Answers with the
@@ -460,6 +462,22 @@ void SceneMachineDevice::takeCommand(const uint8_t *from, bool fromMyHub) {
   }
 
   if (!fromMyHub) return;
+
+  SceneMachineValue room = heard_["room"];
+  if (room.exists() && paired_ && heard_.keys() == 1) {
+    if (room.length() > SM_MAX_NAME ||
+        !sceneMachineIsWord(room.text(), room.length())) {
+      return;
+    }
+    copyText(room_, room.text(), room.length());
+    Preferences flash;
+    flash.begin(SM_FLASH_NAMESPACE, false);
+    flash.putString("room", room_);
+    flash.end();
+    Serial.printf("# The room is now \"%s\"\n", room_);
+    answerWho(from);
+    return;
+  }
 
   if (heard_["unpair"].is("1")) {
     forget();
