@@ -1,30 +1,31 @@
 /**
- * wire.mjs: turns plain JavaScript objects into lines of text, and back.
+ * message.mjs: turns plain JavaScript objects into messages, and back.
  *
  * Scene Machine devices (LED strips, candles, props) are told what to do with
  * short messages sent over radio, USB or a plain serial cable. A few words:
  *
- * - The wire: whatever carries messages between the page and the devices.
- *   The "wire format" is the agreed shape of those messages, so every device
- *   understands every sender.
- * - A line: one message, written like a web address's query string, without
- *   the "?": key=value pairs joined by &, such as
+ * - A message: one piece of text, written like a web address's query string,
+ *   without the "?": key=value pairs joined by &, such as
  *     seq=1042&toTags=odd&color=ff3300&effect=flame
- *   A line is at most 195 bytes, so it fits one radio packet.
+ *   A message is at most 195 bytes, so it fits one radio packet. The
+ *   "message format" is its agreed shape, so every device understands every
+ *   sender.
  * - A state: what a device should look like now, given as keys and values
  *   ({ effect: 'flame', color: '#ff3300' }).
- * - A filter: which devices a line is for, by name, type or tags. On the wire
- *   it becomes toName, toType and toTags; no filter means every device.
+ * - A filter: which devices a message is for, by name, type or tags. In a
+ *   message it becomes toName, toType and toTags; no filter means every
+ *   device.
  * - seq: a sequence number on every state, always rising, so a device can
  *   ignore repeats and old news.
  * - Reserved keys: the keys used for this bookkeeping (seq, the filter, acks,
  *   events), which a state can't use for its own values.
  *
  * There are two layers:
- * - encodeLine() and decodeLine() work on flat objects. They hold every rule
- *   of the format, and the shared test vectors (docs/test-vectors/) check them.
- * - toWire() and fromWire() are the friendlier wrappers the rest of the SDK
- *   uses: a seq, a filter and values in, the same shape out.
+ * - encodeMessage() and decodeMessage() work on flat objects. They hold every
+ *   rule of the format, and the shared test vectors (docs/test-vectors/)
+ *   check them.
+ * - toMessage() and fromMessage() are the friendlier wrappers the rest of the
+ *   SDK uses: a seq, a filter and values in, the same shape out.
  *
  * Why two layers? The flat one is the contract every device in every
  * language must agree on, so it's kept small and tested to the letter; the
@@ -33,19 +34,20 @@
  *
  * And why refuse odd characters instead of escaping them, the way web
  * addresses do (%20 for a space)? Because the other end is often a tiny chip
- * with very little memory. A rule simple enough to check in a few lines, with
- * nothing to unescape, is one less way for a device to misread a command. So
- * nothing here escapes or guesses: a value that can't be written exactly is
- * refused with a TypeError, and a line that would be too long with a
- * RangeError, loudly, before it's sent.
+ * with very little memory. A rule simple enough to check in a few lines of
+ * code, with nothing to unescape, is one less way for a device to misread a
+ * command. So nothing here escapes or guesses: a value that can't be written
+ * exactly is refused with a TypeError, and a message that would be too long
+ * with a RangeError, loudly, before it's sent.
  *
- * The full rules: docs/WIREFORMAT.md.
+ * The full rules: docs/MESSAGE_FORMAT.md.
  */
 
-// The most bytes a line may have: one ESP-NOW payload.
-export const MAX_LINE = 195;
+// The most bytes a message may have: one ESP-NOW payload.
+export const MAX_MESSAGE = 195;
 
-// Keys the SDK and devices use for their own bookkeeping, in wire order.
+// Keys the SDK and devices use for their own bookkeeping, in the order a
+// message lists them.
 export const RESERVED = Object.freeze([
   'seq', 'toName', 'toType', 'toTags', 'ack', 'evt', 'es', 'rep', 'got',
 ]);
@@ -56,7 +58,7 @@ const INTEGER_KEYS = new Set(['seq', 'ack', 'es', 'got']);
 // Reserved keys whose values are names: strings, or for toTags a list.
 const NAME_KEYS = new Set(['toName', 'toType', 'toTags', 'evt']);
 
-// The largest counter, so lines stay short and devices can use 64 bits.
+// The largest counter, so messages stay short and devices can use 64 bits.
 const MAX_COUNTER = 999999999999;
 const MAX_MAGNITUDE = 1e12;
 
@@ -65,27 +67,27 @@ const STRING = /^[A-Za-z0-9._-]+$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const KELVIN = /^(\d+(?:\.\d+)?)K$/i;
 const PERCENT = /^(-?\d+(?:\.\d+)?)%$/;
-const LINE_CHARS = /^[A-Za-z0-9._\-=&,%]+$/;
+const MESSAGE_CHARS = /^[A-Za-z0-9._\-=&,%]+$/;
 
-// Numbers as encodeLine writes them. Not '-0': encodeLine never writes it.
+// Numbers as encodeMessage writes them; never '-0', which it never writes.
 const CANONICAL_NUMBER = /^(?!-0$)-?(0|[1-9]\d*)(\.\d*[1-9])?$/;
 
 
 /**
- * Turns a flat object into a line.
+ * Turns a flat object into a message.
  *
  * Keys come out in a fixed order (reserved keys first, in RESERVED order,
  * then the rest sorted by character code), so the same object always gives
- * the same line. Null, undefined and empty arrays are left out.
+ * the same message. Null, undefined and empty arrays are left out.
  *
  * @param {Object<string, *>} flat
  * @returns {string}
  * @throws {TypeError} a key or value the format can't express
- * @throws {RangeError} the line would be longer than MAX_LINE
+ * @throws {RangeError} the message would be longer than MAX_MESSAGE
  */
-export function encodeLine (flat) {
+export function encodeMessage (flat) {
   if (!isPlainObject(flat)) {
-    throw new TypeError('encodeLine needs a plain object');
+    throw new TypeError('encodeMessage needs a plain object');
   }
   const keys = Object.keys(flat);
   for (const key of keys) {
@@ -103,45 +105,46 @@ export function encodeLine (flat) {
     if (text !== undefined) parts.push(`${key}=${text}`);
   }
   if (parts.length === 0) {
-    throw new TypeError('A line needs at least one key with a value');
+    throw new TypeError('A message needs at least one key with a value');
   }
 
-  const line = parts.join('&');
-  if (line.length > MAX_LINE) {
-    throw new RangeError(`Line is ${line.length} bytes, ` +
-      `over the ${MAX_LINE} allowed: ${line}`);
+  const message = parts.join('&');
+  if (message.length > MAX_MESSAGE) {
+    throw new RangeError(`Message is ${message.length} bytes, ` +
+      `over the ${MAX_MESSAGE} allowed: ${message}`);
   }
-  return line;
+  return message;
 }
 
 
 /**
- * Turns a line into a flat object.
+ * Turns a message into a flat object.
  *
  * A value containing commas becomes an array. Canonical numbers become
  * numbers, except in the name keys (toName, toType, toTags, evt), which are
  * always strings; everything else stays a string.
  *
- * @param {string} line
+ * @param {string} message
  * @returns {Object<string, (string|number|Array<string|number>)>}
- * @throws {TypeError} a malformed line
- * @throws {RangeError} a line longer than MAX_LINE
+ * @throws {TypeError} a malformed message
+ * @throws {RangeError} a message longer than MAX_MESSAGE
  */
-export function decodeLine (line) {
-  if (typeof line !== 'string') {
-    throw new TypeError('decodeLine needs a string');
+export function decodeMessage (message) {
+  if (typeof message !== 'string') {
+    throw new TypeError('decodeMessage needs a string');
   }
-  if (line.length > MAX_LINE) {
-    throw new RangeError(`Line is ${line.length} bytes, ` +
-      `over the ${MAX_LINE} allowed`);
+  if (message.length > MAX_MESSAGE) {
+    throw new RangeError(`Message is ${message.length} bytes, ` +
+      `over the ${MAX_MESSAGE} allowed`);
   }
-  if (line === '') throw new TypeError('Empty line');
-  if (!LINE_CHARS.test(line)) {
-    throw new TypeError(`Line has a character the format never uses: ${line}`);
+  if (message === '') throw new TypeError('Empty message');
+  if (!MESSAGE_CHARS.test(message)) {
+    throw new TypeError(
+      `Message has a character the format never uses: ${message}`);
   }
 
   const flat = {};
-  for (const part of line.split('&')) {
+  for (const part of message.split('&')) {
     const eq = part.indexOf('=');
     if (eq < 0) throw new TypeError(`Part without "=": "${part}"`);
     const key = part.slice(0, eq);
@@ -162,25 +165,28 @@ export function decodeLine (line) {
 
 
 /**
- * Builds the line for one state.
+ * Builds the message for one state.
  *
  * @example
- * toWire({ seq: 1042, filter: { tags: ['odd'] }, values: { effect: 'flame' } })
+ * toMessage({ seq: 1042, filter: { tags: ['odd'] },
+ *   values: { effect: 'flame' } })
  * // -> 'seq=1042&toTags=odd&effect=flame'
  *
- * @param {object} message
- * @param {number} message.seq the state's sequence number
- * @param {{name?: string, type?: string, tags?: string[]}} [message.filter]
+ * @param {object} parts
+ * @param {number} parts.seq the state's sequence number
+ * @param {{name?: string, type?: string, tags?: string[]}} [parts.filter]
  *   whom it's for; {} is every device
- * @param {Object<string, *>} [message.values] the state's keys and values
- * @param {boolean} [message.ack] ask each device for a "got it"
+ * @param {Object<string, *>} [parts.values] the state's keys and values
+ * @param {boolean} [parts.ack] ask each device for a "got it"
  * @returns {string}
- * @throws {TypeError|RangeError} as encodeLine, or a bad filter, or a
+ * @throws {TypeError|RangeError} as encodeMessage, or a bad filter, or a
  *   reserved key in values
  */
-export function toWire ({ seq, filter = {}, values = {}, ack = false } = {}) {
+export function toMessage (
+  { seq, filter = {}, values = {}, ack = false } = {},
+) {
   if (seq === undefined || seq === null) {
-    throw new TypeError('toWire needs a seq');
+    throw new TypeError('toMessage needs a seq');
   }
   if (!isPlainObject(filter)) throw new TypeError('filter must be an object');
   if (!isPlainObject(values)) throw new TypeError('values must be an object');
@@ -209,19 +215,20 @@ export function toWire ({ seq, filter = {}, values = {}, ack = false } = {}) {
     flat.toTags = [...new Set(filter.tags)].sort();
   }
   if (ack) flat.ack = 1;
-  return encodeLine({ ...flat, ...values });
+  return encodeMessage({ ...flat, ...values });
 }
 
 
 /**
- * Reads a line into the same shape toWire takes, plus any other reserved
- * keys present (evt, es, rep, got). Works for lines from devices too.
+ * Reads a message into the same shape toMessage takes, plus any other
+ * reserved keys present (evt, es, rep, got). Works for messages from devices
+ * too.
  *
  * @example
- * fromWire('evt=solved&es=3071&tries=4')
+ * fromMessage('evt=solved&es=3071&tries=4')
  * // -> { evt: 'solved', es: 3071, filter: {}, values: { tries: 4 } }
  *
- * @param {string} line
+ * @param {string} message
  * @returns {{
  *   filter: {name?: string, type?: string, tags?: string[]},
  *   values: Object<string, *>,
@@ -229,8 +236,8 @@ export function toWire ({ seq, filter = {}, values = {}, ack = false } = {}) {
  *   got?: number
  * }}
  */
-export function fromWire (line) {
-  const flat = decodeLine(line);
+export function fromMessage (message) {
+  const flat = decodeMessage(message);
   const result = { filter: {}, values: {} };
   for (const [key, value] of Object.entries(flat)) {
     if (key === 'toName') result.filter.name = value;

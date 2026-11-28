@@ -13,7 +13,7 @@ Every effect understands these:
 | Key | Meaning | Default |
 |---|---|---|
 | `effect` | which effect | `off` |
-| `color`, `colors` | the main color, or a list of them; a color is `'#rrggbb'` or a white like `'2700K'` ([Color and white](WIREFORMAT.md#color-and-white)) | the effect's own |
+| `color`, `colors` | the main color, or a list of them; a color is `'#rrggbb'` or a white like `'2700K'` ([Color and white](MESSAGE_FORMAT.md#color-and-white)) | the effect's own |
 | `accent` | a second color: the background, the low point of a pulse, the cool end of a flame | black |
 | `brightness` | 0 to 1, how bright the whole effect is | 1 |
 | `speed` | how fast it moves, 0 to 1 (0 still, 1 the fastest that looks good) | the effect's own |
@@ -41,7 +41,7 @@ Bands of color along a strip. With `blend` they soften into a gradient; with `sc
 | Key | Meaning | Default |
 |---|---|---|
 | `colors` | the bands' colors | one band, `color` |
-| `starts` | where each band starts, as percentages or pixels ([Positions on a strip](WIREFORMAT.md#positions-on-a-strip)) | evenly spaced |
+| `starts` | where each band starts, as percentages or pixels ([Positions on a strip](MESSAGE_FORMAT.md#positions-on-a-strip)) | evenly spaced |
 | `blend` | 0 hard edges; 1 each band shades smoothly into the next | 0 |
 | `scroll` | how fast the pattern moves, −1 to 1: + toward the end, − back, 0 still | 0 |
 
@@ -182,7 +182,7 @@ Worth carrying over, or fixing, in the Arduino SDK:
 - **One `stripes`** (2026-11-27) covers bands, gradients (`blend`) and motion (`scroll`), rather than separate `gradient` and `chase` effects.
 - **Speeds and levels are 0 to 1, for now** (2026-11-27), including `strobe`'s `rate` and `stripes`' `scroll` (−1 to 1). To be tuned on real hardware.
 - **Names** (2026-11-27): today's, made singular: `solid`, `stripes`, `throb`, `flame`, `lightning`, `strobe`, `sparkle`. ("Lightning" says exactly what it is.)
-- **Wire keys are the keys themselves** (2026-11-27): `blend`, `scroll`, `depth`, `rate`, `duty`, `burst`, `density`, `comets` go on the wire as written, like every other key ([WIREFORMAT.md](WIREFORMAT.md#the-rules-of-towire)).
+- **Keys in a message are the keys themselves** (2026-11-27): `blend`, `scroll`, `depth`, `rate`, `duty`, `burst`, `density`, `comets` go into a message as written, like every other key ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#the-rules-of-tomessage)).
 - **Every effect works on a single light** (2026-11-27); see [On a single light](#on-a-single-light).
 - **Effects loop until the next state** (2026-11-27). Stopping, and what comes after, is up to the page: a single strike is `lightning`, `sm.sleep()`, then the next state.
 

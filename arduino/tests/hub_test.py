@@ -101,9 +101,10 @@ def check(name, ok, detail=''):
     return ok
 
 
-def heard(events, line):
-    """The listener's events for one line, in the order they arrived."""
-    return [e for e in events if e.get('ev') == 'heard' and e['line'] == line]
+def heard(events, message):
+    """The listener's events for one message, in the order they arrived."""
+    return [e for e in events
+            if e.get('ev') == 'heard' and e['message'] == message]
 
 
 def gaps_ms(copies):
@@ -128,16 +129,16 @@ def test_report(hub):
 
 
 def test_broadcast(hub, listener):
-    line = 'seq=100&test=broadcast'
+    message = 'seq=100&test=broadcast'
     listener.drain()
     started = time.time()
-    hub.write('espnow id=2 * ' + line)
+    hub.write('espnow id=2 * ' + message)
     sent = hub.until(lambda e: e.get('id') == 2)
     took = (time.time() - started) * 1000
     check('a broadcast is answered "sent"',
           sent == {'ev': 'sent', 'id': 2}, sent)
     check('...after its repeats, not before', took >= 30, f'{took:.0f} ms')
-    copies = heard(listener.events(0.3), line)
+    copies = heard(listener.events(0.3), message)
     check('the listener hears it 5 times', len(copies) == 5,
           f'{len(copies)} copies')
     gaps = gaps_ms(copies)
@@ -146,23 +147,23 @@ def test_broadcast(hub, listener):
 
 
 def test_burst(hub, listener):
-    lines = [f'seq={200 + i}&test=burst{i}' for i in range(8)]
+    messages = [f'seq={200 + i}&test=burst{i}' for i in range(8)]
     listener.drain()
-    hub.write(*[f'espnow id={10 + i} * {line}' for i, line in
-                enumerate(lines)])
+    hub.write(*[f'espnow id={10 + i} * {message}' for i, message in
+                enumerate(messages)])
     answers = [e for e in hub.events(1) if e.get('ev') == 'sent']
     check('a burst of 8 broadcasts gets 8 answers, in order',
           [a.get('id') for a in answers] == list(range(10, 18)),
           [a.get('id') for a in answers])
     events = listener.events(0.3)
-    counts = [len(heard(events, line)) for line in lines]
-    check('every line in the burst is heard 5 times',
+    counts = [len(heard(events, message)) for message in messages]
+    check('every message in the burst is heard 5 times',
           all(c == 5 for c in counts), counts)
-    first, last = heard(events, lines[0]), heard(events, lines[-1])
-    check('...taking turns: the last line starts before the first ends',
+    first, last = heard(events, messages[0]), heard(events, messages[-1])
+    check('...taking turns: the last message starts before the first ends',
           first and last and last[0]['at'] < first[-1]['at'])
-    gaps = [g for line in lines for g in gaps_ms(heard(events, line))]
-    check('...and no line\'s repeats come closer than 8 ms',
+    gaps = [g for message in messages for g in gaps_ms(heard(events, message))]
+    check('...and no message\'s repeats come closer than 8 ms',
           gaps and min(gaps) >= 7, gaps and f'closest {min(gaps):.1f} ms')
 
 
@@ -188,7 +189,7 @@ def test_unicast(hub, listener, listener_mac, hub_mac):
     reply = [e for e in events if e.get('ev') == 'espnow']
     check('the listener\'s ack comes up, with from and rssi',
           len(reply) == 1 and reply[0]['from'] == listener_mac and
-          reply[0]['line'] == 'ack=400&name=listener' and
+          reply[0]['message'] == 'ack=400&name=listener' and
           isinstance(reply[0]['rssi'], int), reply)
     copies = heard(listener.events(0.2), 'seq=400&ack=1&test=unicast')
     check('...and the listener heard the unicast once', len(copies) == 1,
@@ -199,11 +200,11 @@ def test_unicast(hub, listener, listener_mac, hub_mac):
     check('a unicast to a MAC nobody has is answered ok:false',
           sent == {'ev': 'sent', 'id': 21, 'ok': False}, sent)
 
-    line = 'evt=solved&es=1&test="quote"\\'
-    listener.write(f'send {hub_mac} {line}')
+    message = 'evt=solved&es=1&test="quote"\\'
+    listener.write(f'send {hub_mac} {message}')
     up = hub.until(lambda e: e.get('ev') == 'espnow')
-    check('a device\'s line comes up exactly as sent, quotes and all',
-          up is not None and up['line'] == line, up)
+    check('a device\'s message comes up exactly as sent, quotes and all',
+          up is not None and up['message'] == message, up)
 
 
 def test_bad_requests(hub):
@@ -211,7 +212,7 @@ def test_bad_requests(hub):
         30: ('bogus id=30 x', 'unknown pipe'),
         31: ('hub id=31 dance', 'unknown command'),
         32: ('espnow id=32 zz:zz x', 'bad address'),
-        33: ('espnow id=33 *', 'empty line'),
+        33: ('espnow id=33 *', 'empty message'),
         34: ('espnow id=34 * ' + 'x' * 251, 'too long'),
         35: ('espnow id=35 * ' + 'x' * 400, 'too long'),
         36: ('espnow id=36 * a\tb', 'bad character'),

@@ -11,7 +11,7 @@
  */
 
 import { test } from './runner.mjs';
-import { fromWire } from '../internal/wire.mjs';
+import { fromMessage } from '../internal/message.mjs';
 import { makeRoom, STRIP_1, STRIP_2, LOCK } from './helpers.mjs';
 
 
@@ -25,11 +25,11 @@ import { makeRoom, STRIP_1, STRIP_2, LOCK } from './helpers.mjs';
  */
 function answerAcks (hub, answerFrom) {
   const attempts = {};
-  hub.onSend(({ to, line }) => {
-    if (to === '*' || !line.includes('&ack=1')) return;
+  hub.onSend(({ to, message }) => {
+    if (to === '*' || !message.includes('&ack=1')) return;
     attempts[to] = (attempts[to] ?? 0) + 1;
     if (answerFrom[to] !== undefined && attempts[to] >= answerFrom[to]) {
-      hub.deviceSays(to, `ack=${fromWire(line).seq}&name=x`);
+      hub.deviceSays(to, `ack=${fromMessage(message).seq}&name=x`);
     }
   });
   return attempts;
@@ -45,7 +45,7 @@ test('confirm: every device acks', async assert => {
   assert.deepEqual(await done, { confirmed: ['over-01', 'over-02'] });
 });
 
-test('confirm: each device gets its own line, by name, with ack=1',
+test('confirm: each device gets its own message, by name, with ack=1',
   async assert => {
     const { room, hub, clock } = makeRoom({ refreshMs: 0 });
     answerAcks(hub, { [LOCK]: 1 });
@@ -54,7 +54,7 @@ test('confirm: each device gets its own line, by name, with ack=1',
     await done;
     const sent = hub.sent[0];
     assert.equal(sent.to, LOCK);
-    assert.equal(sent.line.replace(/^seq=\d+/, 'seq=N'),
+    assert.equal(sent.message.replace(/^seq=\d+/, 'seq=N'),
       'seq=N&toName=vault-lock&ack=1&locked=0');
   });
 
@@ -105,7 +105,7 @@ test('confirm: the state is then kept fresh like any other', async assert => {
   await clock.advance(1000);
   assert.equal(hub.sent.length, 1);
   assert.equal(hub.sent[0].to, '*');
-  assert.ok(hub.sent[0].line.endsWith('&toName=vault-lock&locked=0'));
+  assert.ok(hub.sent[0].message.endsWith('&toName=vault-lock&locked=0'));
 });
 
 // ---- Devices talking back ----
@@ -121,7 +121,7 @@ test('event: answered with got=, passed on once despite resends',
     assert.equal(events[0].device.name, 'vault-lock');
     assert.equal(events[0].event, 'solved');
     assert.deepEqual(events[0].values, { tries: 3 });
-    const got = { to: LOCK, line: 'got=5' };
+    const got = { to: LOCK, message: 'got=5' };
     assert.deepEqual(hub.sent, [got, got, got]);
   });
 
@@ -155,7 +155,7 @@ test('report: replaces device.reported and fires device-changed', assert => {
     [{ battery: 40, drawer: 'open' }, { battery: 39 }]);
 });
 
-test('heard: any line marks a device online, with its signal', assert => {
+test('heard: any message marks a device online, with its signal', assert => {
   const { room, hub, clock } = makeRoom({ refreshMs: 0 });
   hub.deviceSays(STRIP_2, 'rep=1&battery=90', -71);
   const device = room.device('over-02');
@@ -164,19 +164,19 @@ test('heard: any line marks a device online, with its signal', assert => {
   assert.equal(device.lastSeen, clock.now());
 });
 
-test('lines from unknown devices are ignored entirely', assert => {
+test('messages from unknown devices are ignored entirely', assert => {
   const { room, hub, errors } = makeRoom({ refreshMs: 0 });
   const events = [];
   room.on('device-event', e => events.push(e));
   room.on('device-changed', e => events.push(e));
   hub.deviceSays('02:ff:ff:ff:ff:ff', 'evt=solved&es=1');
-  hub.deviceSays('02:ff:ff:ff:ff:ff', 'not a line');
+  hub.deviceSays('02:ff:ff:ff:ff:ff', 'not a message at all');
   assert.equal(events.length, 0);
   assert.equal(hub.sent.length, 0, 'no got= to a stranger');
   assert.equal(errors.length, 0);
 });
 
-test('a malformed line from a known device is an error', assert => {
+test('a malformed message from a known device is an error', assert => {
   const { room, hub, errors } = makeRoom({ refreshMs: 0 });
   hub.deviceSays(LOCK, 'evt=solved&&');
   assert.equal(errors.length, 1);

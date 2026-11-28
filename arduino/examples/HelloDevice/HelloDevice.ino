@@ -48,7 +48,7 @@ void loop() {
   }
 
   // Tell the page whether BOOT is held down.
-  // A line goes out only when it changes.
+  // A message goes out only when it changes.
   bool pressed = digitalRead(BUTTON_PIN) == LOW;
   me.report("pressed", pressed);
 }

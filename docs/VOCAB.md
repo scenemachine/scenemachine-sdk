@@ -20,7 +20,7 @@ What each word means in these docs. When a word here is used elsewhere, it means
 ## Talking to devices
 
 - **State:** what a device should be right now, as a plain object of keys and **values** (`{ effect: 'flame', color: '#ff3300' }`). A state replaces the device's whole previous state.
-- **Values:** the keys and values in a state (`color: '#ff3300'`, `locked: false`), the same pairs that become `key=value` on the wire. Code calls the object `values` (`set(filter, values)`), so "prop" only ever means a prop in the room.
+- **Values:** the keys and values in a state (`color: '#ff3300'`, `locked: false`), the same pairs that become `key=value` in a message. Code calls the object `values` (`set(filter, values)`), so "prop" only ever means a prop in the room.
 - **Color:** the light a state asks for: `'#rrggbb'`, or a **white** given by its temperature in kelvin (`'2700K'` warm, `'6500K'` daylight). Each device turns it into its own LEDs.
 - **Brightness:** how bright, from 0 to 1, applied to whatever is lit.
 - **Effect:** what an LED device shows (`solid`, `stripes`, `throb`, `flame`, `lightning`, `strobe`, `sparkle`; [EFFECTS.md](EFFECTS.md)), run on the device itself.
@@ -36,20 +36,21 @@ What each word means in these docs. When a word here is used elsewhere, it means
 ## Hearing from devices
 
 - **Event:** a device telling the page something happened, once (`solved`, `pressed`). Resent until acknowledged, and delivered to the page exactly once.
-- **Report:** a device telling the page how things are now (`drawer: 'open'`, `battery: 40`). Sent on change and with every status message; never acknowledged.
+- **Report:** a device telling the page how things are now (`drawer: 'open'`, `battery: 40`). Sent on change and with every status; never acknowledged.
 - **`es` (event number):** a device's own number for each event, so repeats can be dropped.
 - **Ack:** an acknowledgement. Devices send `ack=<seq>` for a confirmed state; the SDK sends `got=<es>` for an event.
 
-## On the wire
+## Messages
 
-- **Wire format:** the text lines our devices send and receive ([WIREFORMAT.md](WIREFORMAT.md)).
-- **Line:** one message on the wire, such as `seq=1042&toTags=odd&effect=flame`: a URL query string without the `?`, and never with escapes. At most 195 characters.
-- **Key, value:** the two halves of each `key=value` part of a line, and of each entry in a state's values.
+- **Message:** one short piece of text our devices send and receive, such as `seq=1042&toTags=odd&effect=flame`: a URL query string without the `?`, and never with escapes. At most 195 characters. The same on every carrier: the radio, USB or a serial cable.
+- **Message format:** the rules every message follows ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)).
+- **Line:** one line of text on a serial port, ended by a newline: the hub's requests and answers on USB, or what's typed into a Serial Monitor. A message sent over a cable travels as one line, but "line" never means the message itself.
+- **Key, value:** the two halves of each `key=value` part of a message, and of each entry in a state's values.
 - **Reserved key:** a key the SDK and devices use for their own bookkeeping, so a state can't use it for a value of its own: `seq` (the sequence number), `toName`, `toType`, `toTags` (the filter), `ack` and `got` (acknowledgements), `evt` and `es` (events), `rep` (reports). `set({}, { seq: 5 })` is refused with a `TypeError`. Every other key is free for effects and custom devices.
 - **List:** several values in one, comma-separated (`colors=ffff00,ff0080`).
-- **`toName`, `toType`, `toTags`:** the filter on the wire: whom a line is for, by name, type and tags. No filter keys means every device.
+- **`toName`, `toType`, `toTags`:** the filter in a message: whom it's for, by name, type and tags. No filter keys means every device.
 - **Percentage:** a position along a strip as a share of its length (`50%`), which each device turns into its own pixel.
-- **Test vectors:** the shared table of objects, the exact lines they must give, and the exact errors, that both the JS and the Arduino code are tested against.
+- **Test vectors:** the shared table of objects, the exact messages they must give, and the exact errors, that both the JS and the Arduino code are tested against.
 
 ## Setting up
 
@@ -62,7 +63,7 @@ What each word means in these docs. When a word here is used elsewhere, it means
 ## Radio and USB
 
 - **ESP-NOW:** a radio protocol between ESP32 boards that needs no Wi-Fi network. How the hub reaches our devices.
-- **Broadcast:** one radio message heard by every device in range. **Unicast:** one sent to a single device's MAC, which the radio acknowledges.
+- **Broadcast:** one radio packet heard by every device in range. **Unicast:** one sent to a single device's MAC, which the radio acknowledges.
 - **×5:** sending each broadcast five times, 8 ms apart, to ride out single lost packets.
 - **MAC:** a chip's hardware address; how our devices are identified.
 - **WebSerial, WebUSB:** the two browser APIs the SDK uses to reach a hub over USB. The SDK picks one itself ([The USB link](HUB.md#the-usb-link)).

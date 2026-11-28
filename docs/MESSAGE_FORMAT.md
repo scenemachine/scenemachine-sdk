@@ -1,34 +1,34 @@
-# The wire format
+# The message format
 
-> **Built:** `js/internal/wire.mjs` and its tests ([roadmap](../ROADMAP.md), milestone 1). The device side is `arduino/src/SceneMachineLine.*`, tested against the same vectors (milestone 5).
+> **Built:** `js/internal/message.mjs` and its tests ([roadmap](../ROADMAP.md), milestone 1). The device side is `arduino/src/SceneMachineMessage.*`, tested against the same vectors (milestone 5).
 
-The messages our devices receive: one short line of text each, the same whether it arrives by ESP-NOW radio, a USB cable or a plain serial wire ([ARCHITECTURE.md](ARCHITECTURE.md), decision 4). This is the contract between the [JavaScript SDK](../js/README.md) and every device, ours and anyone's built with the [Arduino SDK](../arduino/README.md). Other brands' devices (Govee, KAUF) speak their own protocols through their plugins and never see these lines.
+The messages our devices receive: one short piece of text each, the same whether it arrives by ESP-NOW radio, a USB cable or a plain serial cable ([ARCHITECTURE.md](ARCHITECTURE.md), decision 4). This is the contract between the [JavaScript SDK](../js/README.md) and every device, ours and anyone's built with the [Arduino SDK](../arduino/README.md). Other brands' devices (Govee, KAUF) speak their own protocols through their plugins and never see these messages.
 
-## JSON in, lines out
+## Objects in, messages out
 
-**In JavaScript you only ever work with objects.** Filters, values and replies are plain objects, and no page or plugin builds a line by hand. Lines are made and read in one place, `js/internal/wire.mjs`, in two layers of small pure functions:
+**In JavaScript you only ever work with objects.** Filters, values and replies are plain objects, and no page or plugin builds a message by hand. Messages are made and read in one place, `js/internal/message.mjs`, in two layers of small pure functions:
 
 ```js
 // What the SDK uses: a state in, the same shape back
-toWire({ seq: 1042, filter: { tags: ['odd'] }, values: { effect: 'flame', color: '#ff3300', fade: 200 } })
+toMessage({ seq: 1042, filter: { tags: ['odd'] }, values: { effect: 'flame', color: '#ff3300', fade: 200 } })
   // -> 'seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200'
-fromWire('seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200')
+fromMessage('seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200')
   // -> { seq: 1042, filter: { tags: ['odd'] }, values: { color: 'ff3300', effect: 'flame', fade: 200 } }
-fromWire('evt=solved&es=3071&tries=4')
+fromMessage('evt=solved&es=3071&tries=4')
   // -> { evt: 'solved', es: 3071, filter: {}, values: { tries: 4 } }
 
 // Underneath: flat objects, every rule below, and what the test vectors check
-encodeLine({ seq: 1042, toTags: 'odd', effect: 'flame' })   // -> 'seq=1042&toTags=odd&effect=flame'
-decodeLine('ack=1045&name=vault-lock')                     // -> { ack: 1045, name: 'vault-lock' }
+encodeMessage({ seq: 1042, toTags: 'odd', effect: 'flame' })   // -> 'seq=1042&toTags=odd&effect=flame'
+decodeMessage('ack=1045&name=vault-lock')                     // -> { ack: 1045, name: 'vault-lock' }
 ```
 
-`fromWire()` always returns a `filter` (with `tags` as a list, even of one) and `values` (every key that isn't reserved), plus any reserved keys present: `seq`, `ack`, `evt`, `es`, `rep`, `got`.
+`fromMessage()` always returns a `filter` (with `tags` as a list, even of one) and `values` (every key that isn't reserved), plus any reserved keys present: `seq`, `ack`, `evt`, `es`, `rep`, `got`.
 
 They are kept deliberately dumb: no escaping, no guessing, a fixed order. Keys are the same readable words as in JavaScript, and lists are sent as one comma-separated value. Anything they can't encode exactly, they refuse with an error rather than send something a device might misread.
 
-## Lines are query strings
+## Messages are query strings
 
-A line is a URL query string without the `?`: `key=value` pairs joined by `&`. So you can read one in any language with the tools you already have:
+A message is a URL query string without the `?`: `key=value` pairs joined by `&`. So you can read one in any language with the tools you already have:
 
 ```js
 new URLSearchParams('seq=1043&toType=strip&toTags=odd,over&effect=throb').get('toTags')   // 'odd,over'
@@ -36,16 +36,16 @@ new URLSearchParams('seq=1043&toType=strip&toTags=odd,over&effect=throb').get('t
 
 PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
 
-- **Lines follow the URL rules (RFC 3986)**, which allow `,`, `%` and `-` in a query as they are.
-- **No escapes, ever.** Lines never contain `%2C`-style percent-escapes or `+` for a space. `toWire()` refuses any value that would need one (spaces, `&`, `=`, `+`, non-ASCII), so a device never has to decode anything.
-- **So don't build lines with `URLSearchParams` or `encodeURIComponent`.** They follow the stricter HTML form rules and would escape our commas and percent signs (`%2C`, `%25`). Lines are only ever made by `toWire()`.
+- **Messages follow the URL rules (RFC 3986)**, which allow `,`, `%` and `-` in a query as they are.
+- **No escapes, ever.** Messages never contain `%2C`-style percent-escapes or `+` for a space. `toMessage()` refuses any value that would need one (spaces, `&`, `=`, `+`, non-ASCII), so a device never has to decode anything.
+- **So don't build messages with `URLSearchParams` or `encodeURIComponent`.** They follow the stricter HTML form rules and would escape our commas and percent signs (`%2C`, `%25`). Messages are only ever made by `toMessage()`.
 - **Lists are comma-separated:** `colors=ffff00,ff0080`. A common API convention (`fields=a,b,c`), and the shortest. Standard parsers hand you the whole string `'ffff00,ff0080'` to split. We don't use repeated keys (`colors=...&colors=...`) or brackets (`colors[]=...`). Languages disagree on what those mean: PHP keeps only the last repeated key, while Python and `URLSearchParams.getAll()` give a list. And both cost several characters per item.
 - **Percentages** (`50%`) parse fine everywhere: a `%` not followed by two hex digits is left as it is.
-- **Each key appears once.** A repeated key is a malformed line.
+- **Each key appears once.** A repeated key is a malformed message.
 
 ## Examples
 
-| JS | On the wire |
+| JS | The message |
 |---|---|
 | `set({ tags: ['odd'] }, { effect: 'flame', color: '#FF3300', fade: 200 })` | `seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200` |
 | `set({ type: 'strip', tags: ['over', 'odd'] }, { effect: 'throb', speed: 0.6 })` | `seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6` |
@@ -58,13 +58,13 @@ PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
 | `set({ tags: ['under'] }, { effect: 'stripes', colors: ['#ff0000', '3000K', '#0000ff'] })` | `seq=1050&toTags=under&colors=ff0000,3000k,0000ff&effect=stripes` |
 | a device's reply | `ack=1045&name=vault-lock` → `{ ack: 1045, name: 'vault-lock' }` |
 
-## The rules of toWire()
+## The rules of toMessage()
 
-- **`seq`** is a whole number that `SceneMachine` assigns to every state it sends. No method takes a `seq`, so neither a page nor a plugin can set or reuse one. It's seeded from the clock at start so it still grows after a page reload. A device applies a line only if its `seq` is newer than the last one it applied ([JS SDK, "Why lost packets don't matter"](../js/README.md#why-lost-packets-dont-matter)).
-- **Order is fixed:** `seq`, then the filter (`toName`, `toType`, `toTags`), then `ack`, then the other reserved keys (`evt`, `es`, `rep`, `got`), then every other key, sorted by character code (so capitals come first). The same object always gives the same line, byte for byte.
-- **Keys on the wire are the JavaScript keys**, letter for letter: `effect`, `colors`, `brightness`, `fade`. Anyone watching a serial monitor can read a line. Keys mean what [EFFECTS.md](EFFECTS.md) says, and a custom device's own keys (`locked`, `glow`) go out just the same. A key, once released, never changes meaning; new meanings get new keys. A singular and its plural (`color`, `colors`) are two different keys; each effect says which it reads, and a device treats a single value as a one-item list.
-- **The filter becomes three keys:** `toName`, `toType` and `toTags` (sorted, duplicates dropped, comma-separated). A device must match every one that's present. `{}` gives none of them, meaning every device. Any other field, an empty `tags`, or `tags` given as a string (`'over,odd'`) is a `TypeError`. They start with `to` because a pairing line uses the plain words `name`, `type` and `tags` for what a device should *store*, not whom a line is *for*.
-- **Keys** are letters and digits, starting with a letter, at most 12 characters (`effect`, `glow`, `colorTemp`). The reserved keys (`seq`, `toName`, `toType`, `toTags`, `ack`, `evt`, `es`, `rep`, `got`) can't be values: `toWire()` refuses them in `values`.
+- **`seq`** is a whole number that `SceneMachine` assigns to every state it sends. No method takes a `seq`, so neither a page nor a plugin can set or reuse one. It's seeded from the clock at start so it still grows after a page reload. A device applies a message only if its `seq` is newer than the last one it applied ([JS SDK, "Why lost packets don't matter"](../js/README.md#why-lost-packets-dont-matter)).
+- **Order is fixed:** `seq`, then the filter (`toName`, `toType`, `toTags`), then `ack`, then the other reserved keys (`evt`, `es`, `rep`, `got`), then every other key, sorted by character code (so capitals come first). The same object always gives the same message, byte for byte.
+- **Keys in a message are the JavaScript keys**, letter for letter: `effect`, `colors`, `brightness`, `fade`. Anyone watching a serial monitor can read a message. Keys mean what [EFFECTS.md](EFFECTS.md) says, and a custom device's own keys (`locked`, `glow`) go out just the same. A key, once released, never changes meaning; new meanings get new keys. A singular and its plural (`color`, `colors`) are two different keys; each effect says which it reads, and a device treats a single value as a one-item list.
+- **The filter becomes three keys:** `toName`, `toType` and `toTags` (sorted, duplicates dropped, comma-separated). A device must match every one that's present. `{}` gives none of them, meaning every device. Any other field, an empty `tags`, or `tags` given as a string (`'over,odd'`) is a `TypeError`. They start with `to` because a pairing message uses the plain words `name`, `type` and `tags` for what a device should *store*, not whom a message is *for*.
+- **Keys** are letters and digits, starting with a letter, at most 12 characters (`effect`, `glow`, `colorTemp`). The reserved keys (`seq`, `toName`, `toType`, `toTags`, `ack`, `evt`, `es`, `rep`, `got`) can't be values: `toMessage()` refuses them in `values`.
 - **Reserved keys have fixed kinds:** `seq`, `ack`, `es` and `got` are whole numbers from 0 to 999,999,999,999 (devices keep them in 64 bits); `toName`, `toType` and `evt` are single names, and `toTags` one or more, following the string rule.
 - **Values**, the only kinds allowed:
   - **Colors:** a string `#rrggbb` (any case) is sent as lowercase `rrggbb`. A white is a color too, written as its temperature in kelvin: `'2700K'` (any case, a whole number from 1000 to 10000) is sent as `2700k`. See [Color and white](#color-and-white).
@@ -76,15 +76,15 @@ PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
   - **`null` or `undefined`:** the key is left out, so the device uses its default.
   - **Anything else** is a `TypeError` naming the key: an object, a nested array, `NaN`, a space.
 - **Names and tags follow the string rule**, and `addDevice()` and `updateDevice()` check them the same way, so a name that can't be addressed can't exist. **They're matched exactly, capitals and all:** `toName=MyLamp` is for `MyLamp`, not `mylamp`. Nothing lowercases them, so a page and a device agree without either guessing. Lowercase with hyphens (`over-03`) is the convention, and avoids the question.
-- **Length:** the whole line must fit one ESP-NOW payload, 195 bytes today; since every character is ASCII, that's 195 characters. One byte over is a `RangeError` that quotes the line. Nothing is ever truncated.
+- **Length:** the whole message must fit one ESP-NOW payload, 195 bytes today; since every character is ASCII, that's 195 characters. One byte over is a `RangeError` that quotes the message. Nothing is ever truncated.
 
-## The rules of fromWire()
+## The rules of fromMessage()
 
-It splits on `&` and then on the first `=`. A value containing `,` becomes an array, split on the commas. Each value or element that is a canonical number (the form `toWire` writes: `-1.25`, `0`, never `0.50`, `007`, `-0` or `1e5`) becomes a number, and everything else stays a string, percentages and whites included (`'50%'`, `'2700k'`). **Names are always strings**, even all digits: `toName=12` is the name `'12'`.
+It splits on `&` and then on the first `=`. A value containing `,` becomes an array, split on the commas. Each value or element that is a canonical number (the form `toMessage` writes: `-1.25`, `0`, never `0.50`, `007`, `-0` or `1e5`) becomes a number, and everything else stays a string, percentages and whites included (`'50%'`, `'2700k'`). **Names are always strings**, even all digits: `toName=12` is the name `'12'`.
 
 A one-item list comes back as a single value, which is why a device must accept both. It never guesses colors or booleans: the device and the plugin know what their keys mean. So a color of only digits (`112233`) reads as a number; whoever reads `color` turns it back.
 
-A malformed line is a `TypeError`: an empty line, a part without `=`, an empty key or value, a duplicate key, an empty list item, or any character the format never writes (a space, `#`, `+`, non-ASCII). A line over 195 bytes is a `RangeError`.
+A malformed message is a `TypeError`: an empty message, a part without `=`, an empty key or value, a duplicate key, an empty list item, or any character the format never writes (a space, `#`, `+`, non-ASCII). A message over 195 bytes is a `RangeError`.
 
 ## Color and white
 
@@ -102,7 +102,7 @@ Many strips and bulbs have white LEDs as well as red, green and blue, and some c
   | Govee | its RGB color mode | its white mode, `colorTemInKelvin: 2700`, kept within the bulb's range |
 
 - **Each room's hardware is the device's business.** A device knows its own LED layout ("RGBW, white LED at 4000 K") from its settings, so the same page runs unchanged in rooms with different strips and bulbs.
-- **Named colors are a JavaScript convenience**, never wire values: see [Colors](../js/README.md#colors-and-whites).
+- **Named colors are a JavaScript convenience**, never message values: see [Colors](../js/README.md#colors-and-whites).
 
 ## Positions on a strip
 
@@ -115,7 +115,7 @@ sm.set({ type: 'strip' }, {
   colors: ['#ffff00', '#ff0080'],
   starts: ['0%', '50%'],
 });
-// on the wire: ...&colors=ffff00,ff0080&effect=stripes&starts=0%,50%
+// as a message: ...&colors=ffff00,ff0080&effect=stripes&starts=0%,50%
 ```
 
 - **Either form, per value.** A plain number is still an absolute pixel (`30`); a percentage is relative (`'50%'`). The device can tell them apart by the `%`, so one list can hold both (`starts: ['0%', 30]`). Use pixels only when you know the strip.
@@ -124,11 +124,11 @@ sm.set({ type: 'strip' }, {
 - **Bands that fade in** are `stripes` with a `fade`: from black, `{ effect: 'stripes', colors, starts, fade: 4000 }` brings the bands up over 4 seconds.
 - **Length:** each band costs about 11 characters (`ff0080,` plus `50%,`). Eight bands, the most `stripes` takes, with a tag filter come to 138 of the 195 characters allowed; with `blend`, `scroll` and `fade` too, about 175. Lists matter more than key length here: one key per band (`color1=...&start1=...`) would need about 180 for six.
 
-## Lines from devices
+## Messages from devices
 
-Devices send lines back the same way, under the same rules: the same value kinds, the same keys, the same 195-character limit. The hub passes every line it hears up to the SDK untouched, with the sender's MAC ([HUB.md](HUB.md#lines-from-devices)), so a device never needs to name itself. Its first key says what kind of line it is:
+Devices send messages back the same way, under the same rules: the same value kinds, the same keys, the same 195-character limit. The hub passes every message it hears up to the SDK untouched, with the sender's MAC ([HUB.md](HUB.md#messages-from-devices)), so a device never needs to name itself. Its first key says what kind of message it is:
 
-| Line | Meaning | Example |
+| Message | Meaning | Example |
 |---|---|---|
 | `ack=<seq>` | "Got it", the answer to a confirmed state (`ack=1`) | `ack=1045&name=vault-lock` |
 | `evt=<name>&es=<n>` | Something happened, once | `evt=solved&es=3071&tries=4` |
@@ -147,26 +147,26 @@ hub → device:   got=3071                   (sent by the SDK, unicast to that d
 
 **Reports** heal themselves, like states going out:
 
-- A device sends `rep=1` with **all** its current values whenever one changes, and again with its regular status message. A report replaces the previous one, just as a state does.
+- A device sends `rep=1` with **all** its current values whenever one changes, and again with its regular status. A report replaces the previous one, just as a state does.
 - Nothing is acknowledged. A lost report is replaced by the next.
 
 `evt`, `es`, `rep` and `got` are reserved keys, like `seq`, `toName`, `toType`, `toTags` and `ack`.
 
-## Other lines
+## Other messages
 
-Besides states, our devices take a few lines of their own: `who` (answer with id, kind, board, firmware and pairing), pairing and unpairing (store or forget name, type, tags and hub id), `blink`, and firmware chunks. They follow the same rules; their exact keys are settled with pairing and updates ([roadmap](../ROADMAP.md), milestones 7 and 9). Replies and signals from devices are under [Lines from devices](#lines-from-devices).
+Besides states, our devices take a few messages of their own: `who` (answer with id, kind, board, firmware and pairing), pairing and unpairing (store or forget name, type, tags and hub id), `blink`, and firmware chunks. They follow the same rules; their exact keys are settled with pairing and updates ([roadmap](../ROADMAP.md), milestones 7 and 9). Replies and signals from devices are under [Messages from devices](#messages-from-devices).
 
 ## Tested to death
 
-`wire.mjs` is the most-tested file in the SDK:
+`message.mjs` is the most-tested file in the SDK:
 
-- **A table of vectors,** [`docs/test-vectors/wire.json`](test-vectors/README.md): an object, the exact line it must give, or the exact error. Every rule above has at least one passing and one failing case: every reserved key, lists of each kind and of mixed kinds, a one-item list, an empty one, a nested one, and the length boundary at 195 and 196 bytes. The same file drives the Arduino parser's tests, so both sides are held to one definition.
-- **Round trips:** `toWire(fromWire(line)) === line` for every line `toWire` can produce. `fromWire(toWire(x))` equals `x` normalized: colors lowercased without `#`, booleans as 1/0, numbers rounded, nulls and empty arrays dropped, one-item arrays as single values.
-- **Fuzzing** with a seeded random generator (no dependencies): thousands of random objects. Each either encodes to a line that round-trips, or throws one of the two documented errors, never anything else.
+- **A table of vectors,** [`docs/test-vectors/messages.json`](test-vectors/README.md): an object, the exact message it must give, or the exact error. Every rule above has at least one passing and one failing case: every reserved key, lists of each kind and of mixed kinds, a one-item list, an empty one, a nested one, and the length boundary at 195 and 196 bytes. The same file drives the Arduino parser's tests, so both sides are held to one definition.
+- **Round trips:** `toMessage(fromMessage(message)) === message` for every message `toMessage` can produce. `fromMessage(toMessage(x))` equals `x` normalized: colors lowercased without `#`, booleans as 1/0, numbers rounded, nulls and empty arrays dropped, one-item arrays as single values.
+- **Fuzzing** with a seeded random generator (no dependencies): thousands of random objects. Each either encodes to a message that round-trips, or throws one of the two documented errors, never anything else.
 
 ## Open questions
 
-- **The line budget.** Realistic lines fit (a full eight-band `stripes` is about 175 of 195), and `toWire()` refuses any that don't, but a state can be built that's too long: long names, several tags and eight bands with fractional positions reach 300. Options if that bites: larger packets (newer ESP-IDF releases have an ESP-NOW "v2" with much bigger payloads between boards that support it, to be checked), or splitting one state over two lines. Readable keys were chosen over short ones (2026-11-27) because they cost only about 25 characters on a full line.
+- **The message budget.** Realistic messages fit (a full eight-band `stripes` is about 175 of 195), and `toMessage()` refuses any that don't, but a state can be built that's too long: long names, several tags and eight bands with fractional positions reach 300. Options if that bites: larger packets (newer ESP-IDF releases have an ESP-NOW "v2" with much bigger payloads between boards that support it, to be checked), or splitting one state over two messages. Readable keys were chosen over short ones (2026-11-27) because they cost only about 25 characters on a full message.
 - **Percentages outside 0–100%** (a band sliding in from off the strip) are refused for now. Allow them if an effect needs it.
 - **Events while out of range:** a device keeps up to 8 unacknowledged events. Is that enough, and should the oldest or newest be dropped when it's full?
 - **`seq` after a hub swap:** if a device's last applied `seq` came from another browser, is the clock seed enough?

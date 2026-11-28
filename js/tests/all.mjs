@@ -10,7 +10,7 @@
  * browser) import this one list, so they always run the same tests. When you
  * add a test file, add it here.
  */
-import './wire.test.mjs';
+import './message.test.mjs';
 import './core.test.mjs';
 import './room.test.mjs';
 import './plugin.test.mjs';

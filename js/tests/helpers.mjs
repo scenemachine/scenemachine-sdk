@@ -4,7 +4,7 @@
  * makeRoom() gives a Room (the SDK's core, js/internal/Room.mjs) with a fake
  * hub and a fake clock, and three of our devices loaded: two LED strips and a
  * lock. Tests then call room.set(...), move the clock with
- * await clock.advance(ms), and check hub.lines for what was sent.
+ * await clock.advance(ms), and check hub.messages for what was sent.
  */
 
 import { Room } from '../internal/Room.mjs';

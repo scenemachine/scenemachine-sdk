@@ -2,7 +2,7 @@
 
 > **Design: not built yet.** See the [roadmap](../ROADMAP.md).
 
-The decisions behind the Scene Machine SDK, and why. The guides show how to use it: [the JavaScript SDK](../js/README.md), [the Arduino SDK](../arduino/README.md), [the wire format](WIREFORMAT.md), [the hub](HUB.md).
+The decisions behind the Scene Machine SDK, and why. The guides show how to use it: [the JavaScript SDK](../js/README.md), [the Arduino SDK](../arduino/README.md), [the message format](MESSAGE_FORMAT.md), [the hub](HUB.md).
 
 ## The goal
 
@@ -18,11 +18,11 @@ Someone sets up a room, adds its devices, and keeps them up to date from a web p
    * **Radio:** 99.9% of commands delivered within 100 ms at the worst spot, with 12+ devices and the building Wi-Fi busy.
    * **Cloud database, if ever used:** 99.9% of cues delivered; p99 from click to device ≤ 300 ms; devices in one room within 100 ms of each other (candles flicker together), held over hours and through Wi-Fi drops.
    * Every result reports the median and p99 latency, the signal strength, and the margin left over the bar.
-4. **One command language, any wire.** Any microcontroller that can read a line of text can be a Scene Machine device (an Arduino Nano running one effect, say), and a room with poor radio can run wires instead.
-   * **Commands don't depend on the transport:** the same line ([WIREFORMAT.md](WIREFORMAT.md)) over ESP-NOW, USB serial, a UART wire, perhaps RS-485 for long runs.
-   * **Small enough for the smallest device:** a line fits one ESP-NOW packet (195 characters) and parses in an AVR Nano's 2 KB of RAM.
-   * **Bridges:** a radio device can pass lines to wired devices on its UART (and back), so a Nano needs no radio of its own. The hub is the same idea over USB.
-   * **Addressing is part of the line** (`toName`, `toType`, `toTags`), so a line means the same thing on every path, including a broadcast wire.
+4. **One message format, any carrier.** Any microcontroller that can read a line of text can be a Scene Machine device (an Arduino Nano running one effect, say), and a room with poor radio can run wires instead.
+   * **Messages don't depend on the transport:** the same message ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)) over ESP-NOW, USB serial, a UART wire, perhaps RS-485 for long runs.
+   * **Small enough for the smallest device:** a message fits one ESP-NOW packet (195 characters) and parses in an AVR Nano's 2 KB of RAM.
+   * **Bridges:** a radio device can pass messages to wired devices on its UART (and back), so a Nano needs no radio of its own. The hub is the same idea over USB.
+   * **Addressing is part of the message** (`toName`, `toType`, `toTags`), so a message means the same thing on every path, including a shared wire.
 5. **A stack that survives losses.** *Draft, to be settled while building.* Even the best link loses 0.2–1% of single packets on a quiet bench ([What we measured](#what-we-measured)), and a crowded venue is worse, so the stack assumes losses and makes them harmless rather than chasing a perfect link.
    * **ESP-NOW as the default**, because it needs no venue Wi-Fi; **wired serial (UART, RS-485 for long runs) for permanent installs**, with the same firmware (decision 4).
    * **Devices follow state, not events.** Each change goes out with ×5 repeats, and the JS SDK re-sends each device's latest state (with its sequence number) about once a second, so a device that misses a change catches up within a second, on any transport ([JS SDK](../js/README.md#why-lost-packets-dont-matter)).
@@ -36,7 +36,7 @@ Someone sets up a room, adds its devices, and keeps them up to date from a web p
 
 6. **The hub is the universal translator.** All device control goes through it, and each device family is a self-contained plugin, so families can be added over time.
 7. **Plugins live in the page, the hub is thin.** The page knows its devices and translates a state into each device's messages, in JavaScript ([Writing a plugin](../js/README.md#writing-a-plugin)). A new plugin is a page update, not a firmware update. The hub offers a few generic pipes: send ESP-NOW, write a serial line, send UDP, make an HTTP request on the local network ([HUB.md](HUB.md)). Two exceptions:
-   * **Our own devices run their effects locally.** The page sends one line, `flame` with its parameters, and the flicker never crosses the network.
+   * **Our own devices run their effects locally.** The page sends one message, `flame` with its parameters, and the flicker never crosses the network.
    * **A native hub plugin only where a protocol can't be a simple pipe:** a Zigbee coordinator, Hue's streaming mode.
 8. **The standard message is the contract.** The comm and effects libraries are one open implementation of it. A device receives `flame` with the standard parameters (color, speed, ...) and does its best: a strip runs a flame, a bulb flickers, someone's custom build does what suits it. Simple on/off devices (a fog machine) take on and off. **No capability manifest** in the first version.
 9. **Updates are pushed through the hub.** The page downloads the firmware (the browser has internet) and the hub delivers it in each device's own way: over ESP-NOW in chunks with acks for our devices (many can share one broadcast, with missing chunks re-sent), and by HTTP to the `/update` page KAUF bulbs already have. **Our devices never need Wi-Fi, internet or TLS**, so they still work anywhere. Only the hub and network devices (KAUF, Govee) need the venue's Wi-Fi. Other brands' devices (Govee, Hue, Sonos) get no updates from us.
@@ -51,13 +51,13 @@ Someone sets up a room, adds its devices, and keeps them up to date from a web p
     KAUF and Govee bulbs join through their plugins instead: found on the network, then named the same way.
 12. **Trust, kept light.** At pairing a device stores its hub's id and then obeys only that hub, so two rooms side by side don't drive each other's lights. Unpairing, or a reset (a button held at power-up, or a reflash), frees it. **Firmware updates must be signed by their publisher**, and checked before the device switches to the new image; makers sign their own builds with their own key. No encryption for now.
 13. **A flash page in the browser.** Built on Espressif's open-source browser flashing tools (ESP Web Tools / `esptool-js`): plug a board into USB, pick what it is (hub, candle, radio module), click Install. The page detects the chip (`esptool-js` reads it), offers only the images built for that family from the manifest, and handles boards behind USB-to-serial chips as well as the S3's own USB. For preflashing, for spare modules, and for recovering a board that won't boot ("hold BOOT while plugging in"). Chrome and Edge, as WebSerial is.
-14. **A preflashed radio module for other people's hardware.** A small board running our firmware hears the hub over ESP-NOW and passes each command line to someone else's controller over a serial wire, with status back if they want. Three wires (our TX to their RX, ground, optionally their TX to our RX, through a divider if their controller is 5 V). Their side only reads a line and acts on it, with our reference parser and effects library to copy. The radio, antenna and updates stay ours; their controller's firmware stays theirs. The same module works on a long serial cable for a wired install.
+14. **A preflashed radio module for other people's hardware.** A small board running our firmware hears the hub over ESP-NOW and passes each message to someone else's controller over a serial wire, with status back if they want. Three wires (our TX to their RX, ground, optionally their TX to our RX, through a divider if their controller is 5 V). Their side only reads a line and acts on it, with our reference parser and effects library to copy. The radio, antenna and updates stay ours; their controller's firmware stays theirs. The same module works on a long serial cable for a wired install.
 
-15. **Devices talk back with events and reports.** Props signal the page through the hub. **Events** (something happened: `solved`, `pressed`) are resent by the device until acknowledged and reach the page exactly once. **Reports** (how things are: a drawer open, a battery level) are sent on change and with every status message, so the latest value always gets through without acks. The firmware only says what happened; what the room does about it is the page's ([WIREFORMAT.md](WIREFORMAT.md#lines-from-devices)).
+15. **Devices talk back with events and reports.** Props signal the page through the hub. **Events** (something happened: `solved`, `pressed`) are resent by the device until acknowledged and reach the page exactly once. **Reports** (how things are: a drawer open, a battery level) are sent on change and with every status, so the latest value always gets through without acks. The firmware only says what happened; what the room does about it is the page's ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#messages-from-devices)).
 
 ### Addressing
 
-Every device has a unique **name**, a **type** and optional **tags** (`name=over-03`, `type=strip`, `tags=over,odd`). The room is implied by the hub a device is paired to. A command reaches everything by default, or narrows by name, type and tags, combined with AND ([JS SDK, "Filters"](../js/README.md#filters); [WIREFORMAT.md](WIREFORMAT.md)).
+Every device has a unique **name**, a **type** and optional **tags** (`name=over-03`, `type=strip`, `tags=over,odd`). The room is implied by the hub a device is paired to. A command reaches everything by default, or narrows by name, type and tags, combined with AND ([JS SDK, "Filters"](../js/README.md#filters); [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)).
 
 This replaces an older scheme where one name packed everything together and commands matched it by prefix (`ConStripOverOdd03`, reached by `ConStrip`).
 
@@ -133,7 +133,7 @@ An earlier, private version of this system taught us what not to repeat:
 - Reconnecting an already-open port, and not releasing locks on disconnect.
 - Taking the first remembered port (`getPorts()[0]`) instead of matching the hub.
 - Decoding serial data without `stream: true`, and not splitting it into lines.
-- Color byte order swapped per device ("it's grb"). The wire is always `rrggbb`; a device fixes its own order.
+- Color byte order swapped per device ("it's grb"). A message always says `rrggbb`; a device fixes its own order.
 - Effect timing done by sleeping inside the sender, with no way to cancel. Timing is the page's.
 - One send slot on the hub, so a new command cut off the previous one's repeats; and a one-packet receive buffer on devices, written from the radio callback with no lock. The Arduino SDK uses a queue and a locked ring buffer.
 
@@ -147,8 +147,8 @@ An earlier, private version of this system taught us what not to repeat:
 - **Refresh per plugin:** once a second suits ESP-NOW, but may be too much for a dozen bulbs over UDP, or for HTTP to KAUF. Should a plugin set its own rate?
 - **Hidden-tab throttling** in practice, with and without music playing.
 - **A reset with no page running.** A button on the wall that resets the room is simplest as a prop: it sends `evt=reset` and the page runs its reset sequence. But sometimes no page is connected (the hub isn't plugged in). Possible paths, none designed yet:
-  - a special "reset" line telling devices to accept the next sequence number whatever it is, from paired senders only;
+  - a special "reset" message telling devices to accept the next sequence number whatever it is, from paired senders only;
   - the hub stamping sequence numbers itself and holding a few fallback states, played when the reset button's event arrives and no page is connected;
   - ordering by clock time rather than by sequence number, which would need every device's clock kept in sync.
 - **A room with no hub:** devices following a cloud database directly (decision 1). If it comes, it would be a different link inside the same `SceneMachine`, not a different API.
-- Wire-format questions are in [WIREFORMAT.md](WIREFORMAT.md#open-questions); USB and hub questions in [HUB.md](HUB.md#open-questions).
+- Message-format questions are in [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#open-questions); USB and hub questions in [HUB.md](HUB.md#open-questions).

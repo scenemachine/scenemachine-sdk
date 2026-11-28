@@ -1,23 +1,23 @@
 /**
  * FakeHub.mjs: a pretend hub for tests.
  *
- * Why a fake? The SDK's whole job is sending the right lines at the right
- * times, and that's exactly what this records. A test can check every line,
+ * Why a fake? The SDK's whole job is sending the right messages at the right
+ * times, and that's exactly what this records. A test can check every message,
  * pretend to be a device answering, or make sending fail, instantly and with no
  * board on the desk.
  *
- * The real hub is a board on USB that sends lines to devices by radio and
+ * The real hub is a board on USB that sends messages to devices by radio and
  * passes their replies back (docs/HUB.md). To plugins it is a set of pipes;
  * this fake has the one milestone 2 needs, espnow:
- * - broadcast(line) and send(mac, line) are recorded in hub.sent, so a test
- *   can check exactly what went out;
- * - hub.deviceSays(mac, line) pretends a device sent a line back;
+ * - broadcast(message) and send(mac, message) are recorded in hub.sent, so
+ *   a test can check exactly what went out;
+ * - hub.deviceSays(mac, message) pretends a device sent a message back;
  * - hub.onSend(fn) lets a test answer as a device would (fn sees each send);
  * - hub.failing = true makes the next sends throw, to test error handling.
  */
 
 export class FakeHub {
-  // Every line sent: { to: '*' | mac, line }.
+  // Every message sent: { to: '*' | mac, message }.
   sent = [];
 
   // Set to true to make sends fail.
@@ -28,47 +28,47 @@ export class FakeHub {
 
   constructor () {
     this.espnow = {
-      broadcast: async line => this.#record('*', line),
-      send: async (mac, line) => this.#record(mac, line),
+      broadcast: async message => this.#record('*', message),
+      send: async (mac, message) => this.#record(mac, message),
       on: (event, fn) => {
-        if (event === 'line') this.#listeners.add(fn);
+        if (event === 'message') this.#listeners.add(fn);
       },
     };
   }
 
   /**
-   * Pretends a device sent a line.
+   * Pretends a device sent a message.
    *
    * @param {string} from the device's MAC
-   * @param {string} line
+   * @param {string} message
    * @param {number} [rssi]
    */
-  deviceSays (from, line, rssi = -60) {
-    for (const fn of this.#listeners) fn({ from, rssi, line });
+  deviceSays (from, message, rssi = -60) {
+    for (const fn of this.#listeners) fn({ from, rssi, message });
   }
 
   /**
-   * Calls fn after every send, as { to, line }, so a test can reply.
+   * Calls fn after every send, as { to, message }, so a test can reply.
    *
-   * @param {function({to: string, line: string}): void} fn
+   * @param {function({to: string, message: string}): void} fn
    */
   onSend (fn) {
     this.#onSend = fn;
   }
 
-  // The lines sent so far, without their addresses.
-  get lines () {
-    return this.sent.map(s => s.line);
+  // The messages sent so far, without their addresses.
+  get messages () {
+    return this.sent.map(s => s.message);
   }
 
   /**
    * @param {string} to
-   * @param {string} line
+   * @param {string} message
    * @returns {boolean} the radio's ack, always true here
    */
-  #record (to, line) {
+  #record (to, message) {
     if (this.failing) throw new Error('The fake hub is set to fail');
-    const sent = { to, line };
+    const sent = { to, message };
     this.sent.push(sent);
     this.#onSend?.(sent);
     return true;

@@ -5,7 +5,9 @@
  * line each, and the hub carries them out and answers with JSON lines
  * (docs/HUB.md, "The USB protocol"). A few words:
  * - Request: one line from the page, like
- *   `espnow id=7 * seq=1042&effect=flame`, meaning "broadcast this line".
+ *   `espnow id=7 * seq=1042&effect=flame`, meaning "broadcast this
+ *   message". A message is what devices read (docs/MESSAGE_FORMAT.md); a
+ *   line is one line of text on the USB port.
  * - id: a number the page puts on each request, so it can tell which answer
  *   belongs to which request.
  * - Answer: the one JSON line the hub sends back for each request, like
@@ -14,7 +16,7 @@
  *   hub itself, `espnow` for the radio. More pipes come later (serial, http,
  *   udp).
  *
- * The hub stays thin: it never reads the lines it carries to devices. The
+ * The hub stays thin: it never reads the messages it carries to devices. The
  * page decides what to send; the hub only gets it on the air reliably.
  *
  * Why does every request get exactly one answer? So the page always knows
@@ -29,15 +31,15 @@
  * (0.2 to 1% of them, even on a quiet bench), and a broadcast has no ack
  * to say so. Sending each one 5 times, 8 ms apart, gets it through almost
  * always (docs/ARCHITECTURE.md, "What we measured"). Devices ignore the
- * repeats, because each line carries a sequence number they've already
+ * repeats, because each message carries a sequence number they've already
  * seen.
  *
- * And why do the repeats of different lines take turns, A1 B1 A2 B2...,
+ * And why do the repeats of different messages take turns, A1 B1 A2 B2...,
  * instead of finishing A before starting B? So nothing waits and nothing
  * gets cut off. If A had to finish first, B would wait 40 ms. If B simply
  * replaced A, which an earlier hub did, A could lose its last repeats, and
  * a device that missed A's first copies would miss A entirely. Taking turns,
- * every line gets all 5 copies and the first one goes out right away.
+ * every message gets all 5 copies and the first one goes out right away.
  */
 
 #pragma once
@@ -78,7 +80,8 @@ class SceneMachineHub {
    */
   void begin(bool externalAntenna = false);
 
-  // Does whatever is due: reads requests, sends, answers, passes on lines.
+  // Does whatever is due: reads requests, sends, answers, passes on
+  // what devices say.
   void loop();
 
  private:

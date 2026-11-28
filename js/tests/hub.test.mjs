@@ -72,12 +72,12 @@ test('Hub: lines before the probe\'s answer are ignored as old news',
     const clock = new FakeClock();
     const hub = new Hub({ clock });
     const heard = [];
-    hub.espnow.on('line', message => heard.push(message));
+    hub.espnow.on('message', event => heard.push(event));
     const attached = hub.attach({ writeLine: async () => {} });
     hub.handleLine('&test=full"}');   // cut short when the port opened
     hub.handleLine(JSON.stringify({
       ev: 'espnow', from: '02:00:00:00:00:01', rssi: -50,
-      line: 'evt=solved&es=1',
+      message: 'evt=solved&es=1',
     }));
     hub.handleLine(JSON.stringify({ ...REPORT, uptime: 50 }));   // boot
     hub.handleLine(JSON.stringify({ ...REPORT, id: 1 }));
@@ -199,16 +199,16 @@ test('Hub: several missed answers in a row is trouble', async assert => {
   assert.deepEqual(troubles, ['no-answer']);
 });
 
-test('Hub: lines from devices reach the pipe\'s listeners', async assert => {
+test('Hub: messages from devices reach the pipe\'s listeners', async assert => {
   const { hub } = await connectedHub();
   const heard = [];
-  hub.espnow.on('line', message => heard.push(message));
+  hub.espnow.on('message', event => heard.push(event));
   hub.handleLine(JSON.stringify({
     ev: 'espnow', from: '02:00:00:00:00:01', rssi: -71,
-    line: 'ack=1043&name=vault-lock',
+    message: 'ack=1043&name=vault-lock',
   }));
   assert.deepEqual(heard, [{
-    from: '02:00:00:00:00:01', rssi: -71, line: 'ack=1043&name=vault-lock',
+    from: '02:00:00:00:00:01', rssi: -71, message: 'ack=1043&name=vault-lock',
   }]);
 });
 

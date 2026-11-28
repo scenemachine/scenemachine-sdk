@@ -1,6 +1,6 @@
 # The JavaScript SDK
 
-> **Partly built.** This guide describes the SDK as it will be. Built so far: the wire format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, and connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`). Not yet: WebUSB, pairing, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
+> **Partly built.** This guide describes the SDK as it will be. Built so far: the message format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, and connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`). Not yet: WebUSB, pairing, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
 
 The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles and props, and other people's (KAUF and Govee bulbs, and whatever plugins add).
 
@@ -10,7 +10,7 @@ The SDK connects a web page to a Scene Machine hub over USB and lets you find, n
 
 Plain ES modules, JSDoc types, zero dependencies, no build step. It runs wherever the browser has WebSerial or WebUSB: Chrome and Edge on a laptop, a Chromebook, Chrome on Android. The SDK picks between them itself.
 
-Related: [the wire format](../docs/WIREFORMAT.md) (what reaches devices), [the hub](../docs/HUB.md) (its pipes and USB protocol), [architecture](../docs/ARCHITECTURE.md) (the decisions and internals).
+Related: [the message format](../docs/MESSAGE_FORMAT.md) (what reaches devices), [the hub](../docs/HUB.md) (its pipes and USB protocol), [architecture](../docs/ARCHITECTURE.md) (the decisions and internals).
 
 ## Getting it
 
@@ -51,7 +51,7 @@ You make **one object**, a `SceneMachine`. Everything else is inside it.
  │        pipe: ESP-NOW     pipe: HTTP     pipe: UDP     (pipe: serial)   │
  │             └────────┬────────┴────────────┘                           │
  │                      ▼                                                 │
- │   Hub      speaks to the hub firmware: lines out, replies in           │
+ │   Hub      speaks to the hub firmware: requests out, answers in        │
  │                      ▼                                                 │
  │   UsbLink  WebSerial or WebUSB, whichever is best: chooser, reconnect  │
  └──────────────────────┬─────────────────────────────────────────────────┘
@@ -133,7 +133,7 @@ You never tell a device to *do* something. You tell it what it should *be*, as a
 
 ### Colors and whites
 
-A `color` is either `'#rrggbb'` or a white given by its temperature, like `'2700K'` (warm) or `'6500K'` (daylight). `brightness`, from 0 to 1, is separate. You describe the light you want; each device turns it into its own LEDs, whether it has red, green and blue only, an extra white LED, or warm and cool whites ([WIREFORMAT.md, "Color and white"](../docs/WIREFORMAT.md#color-and-white)). So the same page works in rooms with different hardware.
+A `color` is either `'#rrggbb'` or a white given by its temperature, like `'2700K'` (warm) or `'6500K'` (daylight). `brightness`, from 0 to 1, is separate. You describe the light you want; each device turns it into its own LEDs, whether it has red, green and blue only, an extra white LED, or warm and cool whites ([MESSAGE_FORMAT.md, "Color and white"](../docs/MESSAGE_FORMAT.md#color-and-white)). So the same page works in rooms with different hardware.
 
 `colors` is a small set of named colors, as plain objects you can spread into a call and extend with your own:
 
@@ -146,7 +146,7 @@ sm.set({ type: 'strip' }, { ...colors.blood, effect: 'throb' });
 const myColors = { ...colors, vaultGreen: { color: '#00ff66', brightness: 0.8 } };
 ```
 
-Names stay in JavaScript; only the values go on the wire, so devices never need to know a name.
+Names stay in JavaScript; only the values go into the message, so devices never need to know a name.
 
 ### Filters
 
@@ -177,7 +177,7 @@ Both are remembered and refreshed, below.
 Props don't only listen. A keypad is solved, a button is pressed, a drawer is opened. There are two kinds of signal back, for two different needs:
 
 - **Events: something happened, once.** `solved`, `pressed`, `card-scanned`. Each arrives at your page **exactly once**: the device keeps resending it until the hub acknowledges it, and the SDK drops any duplicates. Listen with `sm.on('device-event', ...)`.
-- **Reports: how something is right now.** A drawer is open, a card is on the reader, the battery is at 40%. The device sends them when they change and again in its regular status message, so the latest value always gets through even if one message is lost. They appear on the device record as `reported`, and fire `device-changed`.
+- **Reports: how something is right now.** A drawer is open, a card is on the reader, the battery is at 40%. The device sends them when they change and again in its regular status, so the latest value always gets through even if one is lost. They appear on the device record as `reported`, and fire `device-changed`.
 
 ```js
 sm.on('device-event', ({ device, event, values }) => {
@@ -228,7 +228,7 @@ new SceneMachine({
 | `loadDevices(records)` | `void` | Replaces the device list with saved records (no event). |
 | `devices` | `object[]` | A copy of every device record, live fields included. |
 | `device(name)` | `object \| undefined` | One record by name. |
-| `set(filter, values)` | `void` | Sends a state, remembers it, refreshes it. Throws if a line would be too long. |
+| `set(filter, values)` | `void` | Sends a state, remembers it, refreshes it. Throws if a message would be too long. |
 | `setConfirmed(filter, values, { timeoutMs })` | `Promise<{ confirmed }>` | As `set`, then waits for every device's "got it". Rejects with `err.missing`. |
 | `discover({ timeoutMs })` | `Promise<object[]>` | Asks every plugin for devices that aren't in the room yet. |
 | `identify(deviceOrFound)` | `Promise<void>` | Makes one device blink, named or not. |
@@ -269,7 +269,7 @@ new SceneMachine({
 }
 ```
 
-Names and tags may use letters, digits, `.`, `_` and `-` ([WIREFORMAT.md](../docs/WIREFORMAT.md)); `addDevice()` and `updateDevice()` refuse anything else.
+Names and tags may use letters, digits, `.`, `_` and `-` ([MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md)); `addDevice()` and `updateDevice()` refuse anything else.
 
 ## Walk-through: setting up a room
 
@@ -477,8 +477,8 @@ Plugins never touch USB. They get `hub`, with four pipes (more in [HUB.md](../do
 
 | Pipe | Calls |
 |---|---|
-| `hub.espnow` | `broadcast(line)`, `send(mac, line)` (resolves on the radio's ack), `on('line', fn)` with `{ from, rssi, line }` |
-| `hub.serial` | `write(line)`, `on('line', fn)`: the hub's wired UART port |
+| `hub.espnow` | `broadcast(message)`, `send(mac, message)` (resolves on the radio's ack), `on('message', fn)` with `{ from, rssi, message }` |
+| `hub.serial` | `write(line)`, `on('line', fn)`: the hub's wired UART port, a line of text at a time |
 | `hub.http` | `request({ method, url, body, timeoutMs })` → `{ status, body }`, made by the hub on the local network |
 | `hub.udp` | `send(ip, port, payload)`, `scan(group, port, payload, { listenPort, timeoutMs })` → `[{ ip, payload }]` |
 
@@ -540,10 +540,10 @@ const rgb = hex => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3,
 `SceneMachinePlugin` drives our own devices over ESP-NOW (and serial):
 
 - `discover`: broadcasts `who` and collects replies for `timeoutMs`.
-- `apply`: one broadcast line with the filter in it (`toTags=odd`, made by `toWire()`; see [WIREFORMAT.md](../docs/WIREFORMAT.md)), so one packet reaches every match. With `confirm`, one unicast per device with `ack=1`, retried until it answers or time runs out.
-- `pair` / `unpair` / `identify`: lines to one device's MAC.
+- `apply`: one broadcast message with the filter in it (`toTags=odd`, made by `toMessage()`; see [MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md)), so one packet reaches every match. With `confirm`, one unicast per device with `ack=1`, retried until it answers or time runs out.
+- `pair` / `unpair` / `identify`: messages to one device's MAC.
 - `update`: the image in acked ESP-NOW chunks.
-- `listen`: turns `evt=` and `rep=` lines from our devices into events and reports, answers each event with `got=`, and drops duplicates ([WIREFORMAT.md, "Lines from devices"](../docs/WIREFORMAT.md#lines-from-devices)).
+- `listen`: turns `evt=` and `rep=` messages from our devices into events and reports, answers each event with `got=`, and drops duplicates ([MESSAGE_FORMAT.md, "Messages from devices"](../docs/MESSAGE_FORMAT.md#messages-from-devices)).
 
 ## Files
 
@@ -569,13 +569,13 @@ js/
   ✓ Registry.mjs            the device list, filters, latest states
   ✓ clock.mjs               the real clock (tests use a fake one)
   ✓ seq.mjs                 sequence numbers
-  ✓ wire.mjs                toWire() / fromWire(), encodeLine() / decodeLine(): objects to lines and back
+  ✓ message.mjs             toMessage() / fromMessage(), encodeMessage() / decodeMessage(): objects to messages and back
   tests/
   ✓ index.html              open it in a browser to run every test
   ✓ run.mjs                 or from a terminal: node js/tests/run.mjs
   ✓ runner.mjs              the tiny test runner, shaped like QUnit (no dependencies)
   ✓ all.mjs                 the list of test files
-  ✓ wire.test.mjs           the shared vectors, round trips and fuzzing
+  ✓ message.test.mjs           the shared vectors, round trips and fuzzing
   ✓ fuzz.mjs                seeded random values
   ✓ core.test.mjs           the emitter, sequence numbers, the registry and filters
   ✓ room.test.mjs           set(), the refresh, the public class

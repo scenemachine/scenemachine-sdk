@@ -6,13 +6,13 @@
  * arrived in microseconds, so you can see the hub's repeats and their
  * spacing. arduino/tests/hub_test.py uses it to check the hub.
  *
- * It also plays a device in one small way: a line asking for an ack
+ * It also plays a device in one small way: a message asking for an ack
  * (`seq=5&...&ack=1`) gets the answer a real device would send back,
  * `ack=5&name=listener`, to whoever sent it.
  *
  * Type these in its Serial Monitor:
  * - `status`: its MAC, and how many packets it dropped
- * - `send <MAC or *> <line>`: sends a line, as a device would
+ * - `send <MAC or *> <message>`: sends a message, as a device would
  */
 
 #include <SceneMachine.h>
@@ -25,19 +25,22 @@ char out[SM_MAX_PACKET * 6 + 100];
 
 
 /**
- * Finds a key's value in a key=value line, or returns false.
+ * Finds a key's value in a message, or returns false.
  */
-bool findValue(const char *line, size_t len, const char *key,
+bool findValue(const char *message, size_t len, const char *key,
                const char *&value, size_t &valueLen) {
   size_t keyLen = strlen(key);
   for (size_t i = 0; i + keyLen < len; i++) {
-    bool atStart = i == 0 || line[i - 1] == '&';
-    if (!atStart || strncmp(line + i, key, keyLen) || line[i + keyLen] != '=') {
+    bool atStart = i == 0 || message[i - 1] == '&';
+    if (!atStart || strncmp(message + i, key, keyLen) ||
+        message[i + keyLen] != '=') {
       continue;
     }
-    value = line + i + keyLen + 1;
+    value = message + i + keyLen + 1;
     valueLen = 0;
-    while (value + valueLen < line + len && value[valueLen] != '&') valueLen++;
+    while (value + valueLen < message + len && value[valueLen] != '&') {
+      valueLen++;
+    }
     return true;
   }
   return false;
@@ -45,10 +48,10 @@ bool findValue(const char *line, size_t len, const char *key,
 
 
 /**
- * Sends one line and waits for the radio to say how it went.
+ * Sends one message and waits for the radio to say how it went.
  */
-bool sendLine(const uint8_t *to, const char *line, size_t len) {
-  if (!radio.send(to, (const uint8_t *)line, len)) return false;
+bool sendMessage(const uint8_t *to, const char *message, size_t len) {
+  if (!radio.send(to, (const uint8_t *)message, len)) return false;
   uint32_t start = millis();
   bool ok = false;
   while (millis() - start < 200) {
@@ -66,7 +69,7 @@ void heard(const SceneMachinePacket &packet) {
   SceneMachineRadio::formatMac(packet.from, from);
   int n = snprintf(out, sizeof(out),
                    "{\"ev\":\"heard\",\"from\":\"%s\",\"rssi\":%d,"
-                   "\"at\":%lu,\"line\":\"", from, packet.rssi,
+                   "\"at\":%lu,\"message\":\"", from, packet.rssi,
                    (unsigned long)packet.at);
   for (int i = 0; i < packet.len; i++) {
     uint8_t c = packet.data[i];
@@ -84,15 +87,15 @@ void heard(const SceneMachinePacket &packet) {
   out[n++] = '\n';
   Serial.write((const uint8_t *)out, n);
 
-  const char *line = (const char *)packet.data;
+  const char *message = (const char *)packet.data;
   const char *ack, *seq;
   size_t ackLen, seqLen;
-  if (findValue(line, packet.len, "ack", ack, ackLen) && ackLen == 1 &&
-      ack[0] == '1' && findValue(line, packet.len, "seq", seq, seqLen)) {
+  if (findValue(message, packet.len, "ack", ack, ackLen) && ackLen == 1 &&
+      ack[0] == '1' && findValue(message, packet.len, "seq", seq, seqLen)) {
     char reply[64];
     int r = snprintf(reply, sizeof(reply), "ack=%.*s&name=listener",
                      (int)seqLen, seq);
-    sendLine(packet.from, reply, r);
+    sendMessage(packet.from, reply, r);
   }
 }
 
@@ -113,7 +116,8 @@ void command(const char *line, size_t len) {
     const char *space =
         (const char *)memchr(address, ' ', line + len - address);
     if (!space) {
-      Serial.println("{\"ev\":\"error\",\"error\":\"send <MAC or *> <line>\"}");
+      Serial.println(
+          "{\"ev\":\"error\",\"error\":\"send <MAC or *> <message>\"}");
       return;
     }
     uint8_t mac[6];
@@ -123,7 +127,7 @@ void command(const char *line, size_t len) {
       Serial.println("{\"ev\":\"error\",\"error\":\"bad address\"}");
       return;
     }
-    bool ok = sendLine(broadcast ? nullptr : mac, space + 1,
+    bool ok = sendMessage(broadcast ? nullptr : mac, space + 1,
                        line + len - space - 1);
     Serial.printf("{\"ev\":\"sent\",\"ok\":%s}\n", ok ? "true" : "false");
   } else if (len > 0) {

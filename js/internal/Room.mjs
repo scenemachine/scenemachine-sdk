@@ -29,7 +29,7 @@
 import { Emitter } from '../Emitter.mjs';
 import { Registry } from './Registry.mjs';
 import { nextSeq } from './seq.mjs';
-import { toWire } from './wire.mjs';
+import { toMessage } from './message.mjs';
 
 export class Room {
   #events = new Emitter();
@@ -150,7 +150,7 @@ export class Room {
    *
    * @param {object} filter
    * @param {Object<string, *>} values
-   * @throws {TypeError|RangeError} a value or filter the wire can't carry
+   * @throws {TypeError|RangeError} a value or filter a message can't carry
    */
   set (filter = {}, values = {}) {
     const { seq, devices, fade, rest } = this.#prepare(filter, values);
@@ -210,7 +210,7 @@ export class Room {
    * @returns {{seq: number, devices: object[], fade: *, rest: object}}
    */
   #prepare (filter, values) {
-    toWire({ seq: 0, filter, values });   // throws now if it can't be sent
+    toMessage({ seq: 0, filter, values });   // throws now if it can't be sent
     const { fade, ...rest } = values;
     const seq = nextSeq(this.#clock.now(), this.#lastSeq);
     this.#lastSeq = seq;

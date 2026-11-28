@@ -101,7 +101,7 @@ bool SceneMachineDevice::newState() {
 
 
 /**
- * Everything that happens every loop: lines in, then resends and reports
+ * Everything that happens every loop: messages in, then resends and reports
  * out.
  */
 void SceneMachineDevice::work() {
@@ -142,9 +142,9 @@ void SceneMachineDevice::readSerial() {
 
 
 /**
- * Looks at one line, from the radio (from is the sender's MAC) or Serial
- * (from is nullptr). Anything that isn't a valid line, or isn't for this
- * device, is quietly ignored: `hub status`, other devices' lines, typos.
+ * Looks at one message, from the radio (from is the sender's MAC) or Serial
+ * (from is nullptr). Anything that isn't a valid message, or isn't for this
+ * device, is quietly ignored: `hub status`, other devices' messages, typos.
  */
 void SceneMachineDevice::take(const char *text, size_t len,
                               const uint8_t *from) {
@@ -170,11 +170,11 @@ void SceneMachineDevice::take(const char *text, size_t len,
 
   // Asked for a "got it": answer every copy, in case an answer was lost.
   if (heard_["ack"].is("1")) {
-    char ack[SM_MAX_LINE + 1];
+    char ack[SM_MAX_MESSAGE + 1];
     int n = snprintf(ack, sizeof(ack), "ack=");
     n += writeCounter(seq, ack + n);
     if (name_[0]) n += snprintf(ack + n, sizeof(ack) - n, "&name=%s", name_);
-    sendLine(ack, n, from, from != nullptr);
+    sendMessage(ack, n, from, from != nullptr);
   }
 
   if (anySeq_ && seq <= lastSeq_) return;   // a repeat, or older news
@@ -187,16 +187,16 @@ void SceneMachineDevice::take(const char *text, size_t len,
 
 
 /**
- * Whether a line's filter picks this device: every one of toName, toType
+ * Whether a message's filter picks this device: every one of toName, toType
  * and toTags that's present has to match.
  */
-bool SceneMachineDevice::meantForMe(const SceneMachineLine &line) const {
-  SceneMachineValue name = line["toName"];
+bool SceneMachineDevice::meantForMe(const SceneMachineMessage &message) const {
+  SceneMachineValue name = message["toName"];
   if (name.exists() && !name.is(name_)) return false;
-  SceneMachineValue type = line["toType"];
+  SceneMachineValue type = message["toType"];
   if (type.exists() && !type.is(type_)) return false;
 
-  SceneMachineValue tags = line["toTags"];
+  SceneMachineValue tags = message["toTags"];
   for (uint8_t i = 0; i < tags.count(); i++) {
     SceneMachineValue wanted = tags.item(i);
     bool found = false;
@@ -255,22 +255,22 @@ bool SceneMachineDevice::setReport(const char *key, const char *value) {
   bool ok = false;
   if (isReportKey(key) && strlen(value) <= SM_MAX_REPORT_VALUE) {
     Reported *slot = nullptr;
-    size_t lineLen = 5;   // "rep=1"
+    size_t messageLen = 5;   // "rep=1"
     for (uint8_t i = 0; i < reportCount_; i++) {
       if (strcmp(reports_[i].key, key) == 0) {
         slot = &reports_[i];
       } else {
-        lineLen += 2 + strlen(reports_[i].key) + strlen(reports_[i].value);
+        messageLen += 2 + strlen(reports_[i].key) + strlen(reports_[i].value);
       }
     }
-    lineLen += 2 + strlen(key) + strlen(value);
+    messageLen += 2 + strlen(key) + strlen(value);
     if (!slot && reportCount_ < SM_MAX_REPORTS) {
       slot = &reports_[reportCount_++];
       strcpy(slot->key, key);
       slot->value[0] = 0;
       reportsChanged_ = true;
     }
-    if (slot && lineLen <= SM_MAX_LINE) {
+    if (slot && messageLen <= SM_MAX_MESSAGE) {
       if (strcmp(slot->value, value) != 0) {
         strcpy(slot->value, value);
         reportsChanged_ = true;
@@ -296,8 +296,8 @@ void SceneMachineDevice::sendReportsIfDue() {
              since >= SM_REPORT_EVERY_MS;
   if (!due) return;
 
-  char line[SM_MAX_LINE + 1];
-  int n = snprintf(line, sizeof(line), "rep=1");
+  char message[SM_MAX_MESSAGE + 1];
+  int n = snprintf(message, sizeof(message), "rep=1");
   const char *after = "";   // the last key written
   for (uint8_t written = 0; written < reportCount_; written++) {
     const Reported *next = nullptr;
@@ -306,11 +306,11 @@ void SceneMachineDevice::sendReportsIfDue() {
       if (written > 0 && strcmp(r.key, after) <= 0) continue;
       if (!next || strcmp(r.key, next->key) < 0) next = &r;
     }
-    n += snprintf(line + n, sizeof(line) - n, "&%s=%s", next->key,
+    n += snprintf(message + n, sizeof(message) - n, "&%s=%s", next->key,
                   next->value);
     after = next->key;
   }
-  sendLine(line, n, hubKnown_ ? hub_ : nullptr);
+  sendMessage(message, n, hubKnown_ ? hub_ : nullptr);
   reportsChanged_ = false;
   reportSentAt_ = millis();
 }
@@ -356,25 +356,25 @@ void SceneMachineDevice::resendEvents() {
 
 
 void SceneMachineDevice::sendEventLine(Waiting &event) {
-  char line[SM_MAX_LINE + 1];
-  int n = snprintf(line, sizeof(line), "evt=%s&es=", event.name);
-  n += writeCounter(event.es, line + n);
-  sendLine(line, n, hubKnown_ ? hub_ : nullptr);
+  char message[SM_MAX_MESSAGE + 1];
+  int n = snprintf(message, sizeof(message), "evt=%s&es=", event.name);
+  n += writeCounter(event.es, message + n);
+  sendMessage(message, n, hubKnown_ ? hub_ : nullptr);
   event.lastSentAt = millis();
 }
 
 
 /**
- * Sends a line: on Serial always, and on the radio too unless it's an
- * answer to a line that came in on Serial. On the radio it goes to `to`,
+ * Sends a message: on Serial always, and on the radio too unless it's an
+ * answer to a message that came in on Serial. On the radio it goes to `to`,
  * or to everyone if to is nullptr.
  */
-void SceneMachineDevice::sendLine(const char *line, size_t len,
+void SceneMachineDevice::sendMessage(const char *message, size_t len,
                                   const uint8_t *to, bool viaRadio) {
-  Serial.write((const uint8_t *)line, len);
+  Serial.write((const uint8_t *)message, len);
   Serial.write('\n');
   if (!viaRadio || !radioOk_) return;
-  if (!radio_.send(to, (const uint8_t *)line, len)) return;
+  if (!radio_.send(to, (const uint8_t *)message, len)) return;
   uint32_t start = millis();
   bool ok;
   while (millis() - start < SM_SEND_WAIT_MS) {

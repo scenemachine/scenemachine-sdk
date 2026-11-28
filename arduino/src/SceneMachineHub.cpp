@@ -7,8 +7,8 @@
  *    finished line (handleRequest()).
  * 2. pump(): gives the radio its next packet, if it's free and one is due.
  *    The queue holds the requests; the soonest-due packet goes first, so the
- *    repeats of different lines take turns.
- * 3. passOnHeard(): sends the page every line a device sent us.
+ *    repeats of different messages take turns.
+ * 3. passOnHeard(): sends the page every message a device sent us.
  * 4. watchUsb(): notices a computer plugging in, and reports.
  */
 
@@ -148,7 +148,7 @@ void SceneMachineHub::handleRequest(char *line, size_t len, bool tooLong) {
 
 
 /**
- * An espnow request: `<* or MAC> <line>`. The line is queued exactly as it
+ * An espnow request: `<* or MAC> <message>`. The message is queued just as it
  * came; the hub checks only that the radio can carry it.
  */
 void SceneMachineHub::handleEspnow(const char *id, const char *rest,
@@ -168,7 +168,7 @@ void SceneMachineHub::handleEspnow(const char *id, const char *rest,
     return;
   }
   if (payloadLen == 0) {
-    answerError(id, "empty line");
+    answerError(id, "empty message");
     return;
   }
   if (payloadLen > SM_MAX_PACKET) {
@@ -214,7 +214,7 @@ void SceneMachineHub::handleEspnow(const char *id, const char *rest,
  * how it went. When the radio is free, sends the job that's been due the
  * longest; arrival order breaks ties. A broadcast with repeats left comes
  * back due again 8 ms after the radio finished this copy, which is what
- * lets the repeats of several lines take turns.
+ * lets the repeats of several messages take turns.
  *
  * Why count from when the radio finished, not from when it was handed the
  * packet? On a busy channel the radio waits its turn before sending, for
@@ -301,7 +301,7 @@ void SceneMachineHub::passOnHeard() {
     SceneMachineRadio::formatMac(packet.from, from);
     int n = snprintf(out, sizeof(out),
                      "{\"ev\":\"espnow\",\"from\":\"%s\",\"rssi\":%d,"
-                     "\"line\":\"", from, packet.rssi);
+                     "\"message\":\"", from, packet.rssi);
     for (int i = 0; i < packet.len; i++) {
       uint8_t c = packet.data[i];
       if (c == '"' || c == '\\') {

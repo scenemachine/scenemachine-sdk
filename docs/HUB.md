@@ -39,7 +39,7 @@ To a plugin, the hub is four pipes ([Writing a plugin](../js/README.md#the-hubs-
 
 | Pipe | What the hub does |
 |---|---|
-| `espnow` | broadcasts a line to every device in range, or sends it to one MAC and reports the radio's ack; passes every line it hears back up, with the sender and signal strength |
+| `espnow` | broadcasts a message to every device in range, or sends it to one MAC and reports the radio's ack; passes every message it hears back up, with the sender and signal strength |
 | `serial` | writes a line on its wired UART port, and passes lines it reads back up |
 | `http` | makes an HTTP request on the local network and returns the status and body |
 | `udp` | sends a UDP packet, or sends one and collects the replies for a while (a multicast scan) |
@@ -50,7 +50,7 @@ The network pipes need the hub on Wi-Fi. Without it they answer with `no-lan`, a
 
 The browser and the hub exchange lines over USB. Requests go down as plain text, one line each, so you can drive a hub by hand from the Arduino Serial Monitor (115200 baud, newline). Everything coming back is one JSON line per event.
 
-> **Built so far** (milestone 3): `hub status` and the `espnow` pipe. The other pipes, and the `hub` lines for its identity, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
+> **Built so far** (milestone 3): `hub status` and the `espnow` pipe. The other pipes, and the `hub` requests for its identity, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
 
 ```
 → hub id=1 status
@@ -62,7 +62,7 @@ The browser and the hub exchange lines over USB. Requests go down as plain text,
     "dropped":0,"uptime":81234}
 ← {"ev":"sent","id":3,"ok":true}
 ← {"ev":"sent","id":2}
-← {"ev":"espnow","from":"02:00:00:00:00:01","rssi":-71,"line":"ack=1043&name=vault-lock"}
+← {"ev":"espnow","from":"02:00:00:00:00:01","rssi":-71,"message":"ack=1043&name=vault-lock"}
 
 later:
 → udp id=4 192.168.1.40:4003 {"msg":{"cmd":"turn","data":{"value":1}}}
@@ -76,9 +76,9 @@ later:
 
 ### Requests
 
-- **A request is `<pipe> id=<n> <the rest>`.** The pipe says what it's for: `hub` for the hub itself, `espnow` for the radio. The id is a whole number of up to 12 digits, chosen by the SDK. It's separate from any `seq` in the line, because the hub never reads device lines, a confirmed state resends the same `seq` many times, and `got=` lines and the other pipes have no `seq` at all. A request typed by hand may leave the id out; its answer then has none either.
-- **`espnow` takes an address and a line.** `*` broadcasts; a MAC (`AA:BB:CC:DD:EE:FF`, either case) sends to one device. Everything after the address's space is the line, passed on untouched: the hub never parses device lines. It checks only what the radio needs: 1 to 250 bytes, and no control characters.
-- **`hub` lines are for the hub itself.** Today: `status`. Later, `name`, `room` and `url` are saved in its flash and take effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)). Unlike device lines, their values may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio.
+- **A request is `<pipe> id=<n> <the rest>`.** The pipe says what it's for: `hub` for the hub itself, `espnow` for the radio. The id is a whole number of up to 12 digits, chosen by the SDK. It's separate from any `seq` in the message, because the hub never reads messages, a confirmed state resends the same `seq` many times, and `got=` messages and the other pipes have no `seq` at all. A request typed by hand may leave the id out; its answer then has none either.
+- **`espnow` takes an address and a message.** `*` broadcasts; a MAC (`AA:BB:CC:DD:EE:FF`, either case) sends to one device. Everything after the address's space is the message ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)), passed on untouched: the hub never parses messages. It checks only what the radio needs: 1 to 250 bytes, and no control characters.
+- **`hub` requests are for the hub itself.** Today: `status`. Later, `name`, `room` and `url` are saved in its flash and take effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)). Unlike messages, their values may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio.
 - **Lines end with a newline.** A carriage return is ignored, and so is a blank line.
 
 ### One answer for every request
@@ -96,7 +96,7 @@ The errors are:
 - `unknown pipe`
 - `unknown command`
 - `bad address`
-- `empty line`
+- `empty message`
 - `too long`
 - `bad character`
 - `no radio`
@@ -112,13 +112,13 @@ The SDK should also give up waiting for an answer after a few seconds, in case a
 
 The hub sends each broadcast 5 times, at the slowest radio rate, for range ([What we measured](ARCHITECTURE.md#what-we-measured)). Devices ignore the copies they've already applied, by their `seq`.
 
-- **Repeats take turns.** When several lines are waiting, their copies interleave: A1 B1 A2 B2 ... So every line's first copy goes out right away, and no line loses its later copies to a newer one (the bug in an earlier hub, where a new line cut off the last one's repeats).
+- **Repeats take turns.** When several messages are waiting, their copies interleave: A1 B1 A2 B2 ... So every message's first copy goes out right away, and no message loses its later copies to a newer one (the bug in an earlier hub, where a new message cut off the last one's repeats).
 - **8 ms apart, on the air.** Each copy goes out at least 8 ms after the previous copy finished sending, not 8 ms after it was handed to the radio. On a busy channel the radio sometimes waits a few milliseconds for its turn, and counting from the hand-over let two copies go out only 4 ms apart, close enough for one burst of noise to take both.
 - **A broadcast's answer** comes after its 5th copy, about 50 ms after the request on a quiet channel.
 
-### Lines from devices
+### Messages from devices
 
-Lines from devices (acks, events, reports) come up as `espnow` events, untouched, with the sender's MAC and signal strength (`rssi`, in dBm). The line is escaped only as JSON needs: quotes, backslashes and control characters. Answering an event (`got=`) is the SDK's job, not the hub's, so the hub stays thin.
+Messages from devices (acks, events, reports) come up as `espnow` events, untouched, with the sender's MAC and signal strength (`rssi`, in dBm). The message is escaped only as JSON needs: quotes, backslashes and control characters. Answering an event (`got=`) is the SDK's job, not the hub's, so the hub stays thin.
 
 The radio hands over each packet at any moment, on its own task, so the hub copies it into a small ring of 16 slots and writes it out from its main loop. If the ring overflows, the oldest packet is dropped and counted in the report's `dropped`.
 
@@ -194,7 +194,7 @@ Found by trying it (Chrome 157 on macOS, 2026-11-27, with the diagnostic page `j
 | A remembered port's board is unplugged | `getPorts()` leaves it out until it's plugged back in; the permission stays | |
 | It's plugged back in | a `connect` event with a **new** `SerialPort` object. The old one is dead for good: opening it fails with the same `Failed to open serial port.` as a busy port | uses the new port; a failed `open()` on a port whose `connected` is false is a dead object, not `busy` |
 | A port is opened | no board restarted: not the S3, C3 or C6 on their built-in ports, nor an original ESP32 on a CH340. Chrome leaves DTR and RTS alone. | never calls `setSignals()` |
-| A port is opened on a board with a built-in USB port | lines the hub wrote while nobody listened come out first: radio lines from minutes ago, and its start-up report, the first one often cut short | ignores everything before its own `hub status` answer |
+| A port is opened on a board with a built-in USB port | lines the hub wrote while nobody listened come out first: messages heard minutes ago, and its start-up report, the first one often cut short | ignores everything before its own `hub status` answer |
 | The same, on a USB-to-serial chip | nothing old: the chip drops what nobody reads | |
 | `getInfo()` | only `usbVendorId` and `usbProductId`; the four built-in-port boards were identical | asks each board what it is |
 | A non-hub board (the Listener) is asked `hub status` | it answers `{"ev":"error","error":"unknown command"}`, ending its line with `\r\n` | not a hub: closed |

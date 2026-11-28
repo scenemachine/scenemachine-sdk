@@ -263,7 +263,7 @@ function board (onLine) {
  * - hub.acks: MACs whose radio acks unicasts (others get ok:false)
  * - hub.mute: true to stop answering (but keep hearing)
  * - hub.splitAnswers: true to send each answer in two pieces
- * - hub.radio(from, line, rssi): a device's line arrives over the radio
+ * - hub.radio(from, message, rssi): a device's message arrives over the radio
  * - hub.restart(): starts again from uptime 0, sending a report
  *
  * @param {object} [options] initial report fields
@@ -291,7 +291,7 @@ export function makeHub (options = {}) {
       answer(hub.report());
     } else if (pipe === 'espnow') {
       const [address, ...words] = rest.split(' ');
-      hub.sent.push({ to: address, line: words.join(' ') });
+      hub.sent.push({ to: address, message: words.join(' ') });
       answer(address === '*' ? { ev: 'sent' } :
         { ev: 'sent', ok: hub.acks.includes(address) });
     } else {
@@ -307,7 +307,7 @@ export function makeHub (options = {}) {
     acks: [],
     mute: false,
     splitAnswers: false,
-    // Every espnow request it carried: { to: '*' | mac, line }.
+    // Every espnow request it carried: { to: '*' | mac, message }.
     sent: [],
     report () {
       return {
@@ -316,8 +316,8 @@ export function makeHub (options = {}) {
         queue: hub.queue, radio: true, dropped: 0, uptime: hub.uptime,
       };
     },
-    radio (from, line, rssi = -60) {
-      hub.say(JSON.stringify({ ev: 'espnow', from, rssi, line }) + '\n');
+    radio (from, message, rssi = -60) {
+      hub.say(JSON.stringify({ ev: 'espnow', from, rssi, message }) + '\n');
     },
     restart () {
       hub.uptime = 50;

@@ -1,15 +1,15 @@
 """
-line_test.py: checks the Arduino line parser against the shared vectors.
+message_test.py: checks the Arduino message parser against the shared vectors.
 
-The JavaScript SDK and every device have to read a line exactly the same
-way, so both are tested against one table, docs/test-vectors/wire.json
+The JavaScript SDK and every device have to read a message exactly the same
+way, so both are tested against one table, docs/test-vectors/messages.json
 (docs/test-vectors/README.md). This script builds the parser
-(arduino/src/SceneMachineLine.cpp) with this computer's own C++ compiler,
-together with a tiny program, line_dump.cpp, that prints what the parser
-made of each line. Then it checks every case:
+(arduino/src/SceneMachineMessage.cpp) with this computer's own C++ compiler,
+together with a tiny program, message_dump.cpp, that prints what the parser
+made of each message. Then it checks every case:
 
 - every decode case: the same values, or the same error;
-- every encode case's line: it reads back without a problem, and gives
+- every encode case's message: it reads back without a problem, and gives
   the input's values (as a device would see them: colors without #,
   booleans as 1 and 0);
 - every plain number in the encode cases: written the same way the
@@ -21,7 +21,7 @@ with no board, no cable and no flashing. The boards still get their turn
 with the examples.
 
 Run (needs Python 3 and a C++ compiler, such as Xcode's or g++):
-    python3 arduino/tests/line_test.py
+    python3 arduino/tests/message_test.py
 
 It prints each failure, and exits with 1 if any failed.
 """
@@ -48,12 +48,12 @@ def check(name, ok, detail=''):
 
 
 def build():
-    """Compiles the parser and line_dump into a program; returns its path."""
-    program = os.path.join(tempfile.mkdtemp(), 'line_dump')
+    """Compiles the parser and message_dump into a program; returns its path."""
+    program = os.path.join(tempfile.mkdtemp(), 'message_dump')
     compiler = os.environ.get('CXX', 'c++')
     command = [compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror',
-               '-o', program, os.path.join(here, 'line_dump.cpp'),
-               os.path.join(here, '..', 'src', 'SceneMachineLine.cpp')]
+               '-o', program, os.path.join(here, 'message_dump.cpp'),
+               os.path.join(here, '..', 'src', 'SceneMachineMessage.cpp')]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
         sys.exit('The parser didn\'t compile:\n' + result.stderr)
@@ -69,7 +69,7 @@ def ask(program, commands):
 
 def as_device_sees(key, value):
     """
-    An encode input's value, the way the line carries it: a color without
+    An encode input's value, the way the message carries it: a color without
     its #, a white in lowercase, a boolean as 1 or 0, a one-item list as a
     single value, and a number as its text read back.
     """
@@ -88,12 +88,12 @@ def as_device_sees(key, value):
 
 def main():
     vectors = json.load(open(os.path.join(root, 'docs', 'test-vectors',
-                                          'wire.json')))
+                                          'messages.json')))
     program = build()
 
     # Decode cases: the same values, or the same error.
     cases = vectors['decode']
-    answers = ask(program, ['read ' + case['line'] for case in cases])
+    answers = ask(program, ['read ' + case['message'] for case in cases])
     for case, answer in zip(cases, answers):
         if 'error' in case:
             check(case['name'], answer == {'ok': False,
@@ -104,9 +104,9 @@ def main():
                                            'values': case['output']},
                   f'got {answer}, wanted {case["output"]}')
 
-    # Encode cases: each line reads back as its input.
-    cases = [case for case in vectors['encode'] if 'line' in case]
-    answers = ask(program, ['read ' + case['line'] for case in cases])
+    # Encode cases: each message reads back as its input.
+    cases = [case for case in vectors['encode'] if 'message' in case]
+    answers = ask(program, ['read ' + case['message'] for case in cases])
     for case, answer in zip(cases, answers):
         wanted = {key: as_device_sees(key, value)
                   for key, value in case['input'].items()
@@ -120,9 +120,10 @@ def main():
     # Numbers: written as the JavaScript writes them.
     numbers = []
     for case in vectors['encode']:
-        if 'line' not in case:
+        if 'message' not in case:
             continue
-        parts = dict(part.split('=', 1) for part in case['line'].split('&'))
+        parts = dict(part.split('=', 1)
+                     for part in case['message'].split('&'))
         for key, value in case['input'].items():
             if (isinstance(value, (int, float)) and
                     not isinstance(value, bool) and key in parts):

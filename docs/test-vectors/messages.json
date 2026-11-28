@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "maxLine": 195,
+  "maxMessage": 195,
   "encode": [
     {
       "name": "doc: a tag filter, a color, a fade",
@@ -11,7 +11,7 @@
         "color": "#FF3300",
         "fade": 200
       },
-      "line": "seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200"
+      "message": "seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200"
     },
     {
       "name": "doc: type and two tags",
@@ -25,7 +25,7 @@
         "effect": "throb",
         "speed": 0.6
       },
-      "line": "seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6"
+      "message": "seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6"
     },
     {
       "name": "doc: every device",
@@ -33,7 +33,7 @@
         "seq": 1044,
         "effect": "off"
       },
-      "line": "seq=1044&effect=off"
+      "message": "seq=1044&effect=off"
     },
     {
       "name": "doc: a confirmed lock",
@@ -43,7 +43,7 @@
         "ack": 1,
         "locked": false
       },
-      "line": "seq=1045&toName=vault-lock&ack=1&locked=0"
+      "message": "seq=1045&toName=vault-lock&ack=1&locked=0"
     },
     {
       "name": "doc: a boolean and a rounded number",
@@ -53,7 +53,7 @@
         "on": true,
         "level": 0.33333
       },
-      "line": "seq=1046&toName=fog&level=0.333&on=1"
+      "message": "seq=1046&toName=fog&level=0.333&on=1"
     },
     {
       "name": "doc: stripes with positions",
@@ -72,7 +72,7 @@
           "75%"
         ]
       },
-      "line": "seq=1047&toTags=under&colors=ffff00,ff0080,00ffcc&effect=stripes&starts=0%,40%,75%"
+      "message": "seq=1047&toTags=under&colors=ffff00,ff0080,00ffcc&effect=stripes&starts=0%,40%,75%"
     },
     {
       "name": "doc: a custom key",
@@ -83,7 +83,7 @@
         "color": "#ff0000",
         "glow": 2
       },
-      "line": "seq=1048&toName=over-03&color=ff0000&effect=solid&glow=2"
+      "message": "seq=1048&toName=over-03&color=ff0000&effect=solid&glow=2"
     },
     {
       "name": "doc: a white and a brightness",
@@ -93,7 +93,7 @@
         "color": "2700K",
         "brightness": 0.06
       },
-      "line": "seq=1049&toType=bulb&brightness=0.06&color=2700k"
+      "message": "seq=1049&toType=bulb&brightness=0.06&color=2700k"
     },
     {
       "name": "doc: a white in a list",
@@ -107,7 +107,7 @@
           "#0000ff"
         ]
       },
-      "line": "seq=1050&toTags=under&colors=ff0000,3000k,0000ff&effect=stripes"
+      "message": "seq=1050&toTags=under&colors=ff0000,3000k,0000ff&effect=stripes"
     },
     {
       "name": "doc: a device's ack",
@@ -115,7 +115,7 @@
         "ack": 1045,
         "name": "vault-lock"
       },
-      "line": "ack=1045&name=vault-lock"
+      "message": "ack=1045&name=vault-lock"
     },
     {
       "name": "doc: an event",
@@ -124,7 +124,7 @@
         "es": 3071,
         "tries": 4
       },
-      "line": "evt=solved&es=3071&tries=4"
+      "message": "evt=solved&es=3071&tries=4"
     },
     {
       "name": "doc: a report",
@@ -133,14 +133,14 @@
         "battery": 40,
         "drawer": "open"
       },
-      "line": "rep=1&battery=40&drawer=open"
+      "message": "rep=1&battery=40&drawer=open"
     },
     {
       "name": "doc: an event's acknowledgement",
       "input": {
         "got": 3071
       },
-      "line": "got=3071"
+      "message": "got=3071"
     },
     {
       "name": "order: reserved keys first, in their fixed order, then the rest sorted",
@@ -157,7 +157,7 @@
         "zeta": 1,
         "alpha": 2
       },
-      "line": "seq=4&toName=n&toType=y&toTags=t&ack=3&evt=x&es=2&rep=1&got=1&alpha=2&zeta=1"
+      "message": "seq=4&toName=n&toType=y&toTags=t&ack=3&evt=x&es=2&rep=1&got=1&alpha=2&zeta=1"
     },
     {
       "name": "order: sorted by character code, capitals first",
@@ -166,63 +166,63 @@
         "B": 2,
         "a": 3
       },
-      "line": "B=2&a=3&b=1"
+      "message": "B=2&a=3&b=1"
     },
     {
       "name": "number: -0 is written 0",
       "input": {
         "x": -0.0
       },
-      "line": "x=0"
+      "message": "x=0"
     },
     {
       "name": "number: rounded to 3 decimals",
       "input": {
         "x": 1.23456
       },
-      "line": "x=1.235"
+      "message": "x=1.235"
     },
     {
       "name": "number: no trailing zeros",
       "input": {
         "x": 2.5
       },
-      "line": "x=2.5"
+      "message": "x=2.5"
     },
     {
       "name": "number: a whole number",
       "input": {
         "x": 100
       },
-      "line": "x=100"
+      "message": "x=100"
     },
     {
       "name": "number: negative",
       "input": {
         "x": -1.25
       },
-      "line": "x=-1.25"
+      "message": "x=-1.25"
     },
     {
       "name": "number: tiny rounds to 0",
       "input": {
         "x": 0.0004
       },
-      "line": "x=0"
+      "message": "x=0"
     },
     {
       "name": "number: a tiny negative rounds to 0, never -0",
       "input": {
         "x": -0.0004
       },
-      "line": "x=0"
+      "message": "x=0"
     },
     {
       "name": "number: largest allowed",
       "input": {
         "x": 999999999999
       },
-      "line": "x=999999999999"
+      "message": "x=999999999999"
     },
     {
       "name": "number: 1e12 is too large",
@@ -243,7 +243,7 @@
       "input": {
         "seq": 999999999999
       },
-      "line": "seq=999999999999"
+      "message": "seq=999999999999"
     },
     {
       "name": "integer key: seq below 0",
@@ -257,7 +257,7 @@
       "input": {
         "seq": 4294967296
       },
-      "line": "seq=4294967296"
+      "message": "seq=4294967296"
     },
     {
       "name": "integer key: seq past its largest",
@@ -295,7 +295,7 @@
       "input": {
         "x": "Over_03.b-2"
       },
-      "line": "x=Over_03.b-2"
+      "message": "x=Over_03.b-2"
     },
     {
       "name": "string: a space is refused",
@@ -351,7 +351,7 @@
       "input": {
         "c": "#ABCDEF"
       },
-      "line": "c=abcdef"
+      "message": "c=abcdef"
     },
     {
       "name": "color: three digits are refused",
@@ -372,14 +372,14 @@
       "input": {
         "c": "1000K"
       },
-      "line": "c=1000k"
+      "message": "c=1000k"
     },
     {
       "name": "white: 10000k, lowercase in",
       "input": {
         "c": "10000k"
       },
-      "line": "c=10000k"
+      "message": "c=10000k"
     },
     {
       "name": "white: 999K is too cold",
@@ -407,28 +407,28 @@
       "input": {
         "s": "0%"
       },
-      "line": "s=0%"
+      "message": "s=0%"
     },
     {
       "name": "percent: 100%",
       "input": {
         "s": "100%"
       },
-      "line": "s=100%"
+      "message": "s=100%"
     },
     {
       "name": "percent: trailing zeros dropped",
       "input": {
         "s": "12.50%"
       },
-      "line": "s=12.5%"
+      "message": "s=12.5%"
     },
     {
       "name": "percent: rounded to 2 decimals",
       "input": {
         "s": "33.333%"
       },
-      "line": "s=33.33%"
+      "message": "s=33.33%"
     },
     {
       "name": "percent: 100.01% is refused",
@@ -466,7 +466,7 @@
           "#ff0080"
         ]
       },
-      "line": "c=ffff00,ff0080"
+      "message": "c=ffff00,ff0080"
     },
     {
       "name": "list: mixed kinds",
@@ -476,7 +476,7 @@
           40
         ]
       },
-      "line": "s=0%,40"
+      "message": "s=0%,40"
     },
     {
       "name": "list: one item is sent as a single value",
@@ -485,7 +485,7 @@
           "50%"
         ]
       },
-      "line": "s=50%"
+      "message": "s=50%"
     },
     {
       "name": "list: an empty list is left out",
@@ -493,7 +493,7 @@
         "s": [],
         "e": "off"
       },
-      "line": "e=off"
+      "message": "e=off"
     },
     {
       "name": "list: a list in a list is refused",
@@ -543,7 +543,7 @@
         "e": "off",
         "x": null
       },
-      "line": "e=off"
+      "message": "e=off"
     },
     {
       "name": "an object value is refused",
@@ -578,7 +578,7 @@
       "input": {
         "twelvecharss": 1
       },
-      "line": "twelvecharss=1"
+      "message": "twelvecharss=1"
     },
     {
       "name": "key: 13 characters is refused",
@@ -626,14 +626,14 @@
           "over"
         ]
       },
-      "line": "toTags=odd,over"
+      "message": "toTags=odd,over"
     },
     {
       "name": "length: exactly 195 bytes",
       "input": {
         "x": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
-      "line": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      "message": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     {
       "name": "length: 196 bytes is refused",
@@ -647,20 +647,20 @@
       "input": {
         "toName": "12"
       },
-      "line": "toName=12"
+      "message": "toName=12"
     },
     {
       "name": "names keep their capitals: matching is exact",
       "input": {
         "toName": "MyLamp"
       },
-      "line": "toName=MyLamp"
+      "message": "toName=MyLamp"
     }
   ],
   "decode": [
     {
       "name": "doc: a state",
-      "line": "seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200",
+      "message": "seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200",
       "output": {
         "seq": 1042,
         "toTags": "odd",
@@ -671,7 +671,7 @@
     },
     {
       "name": "doc: a list of tags",
-      "line": "seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6",
+      "message": "seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6",
       "output": {
         "seq": 1043,
         "toType": "strip",
@@ -685,7 +685,7 @@
     },
     {
       "name": "doc: a device's ack",
-      "line": "ack=1045&name=vault-lock",
+      "message": "ack=1045&name=vault-lock",
       "output": {
         "ack": 1045,
         "name": "vault-lock"
@@ -693,7 +693,7 @@
     },
     {
       "name": "doc: an event",
-      "line": "evt=solved&es=3071&tries=4",
+      "message": "evt=solved&es=3071&tries=4",
       "output": {
         "evt": "solved",
         "es": 3071,
@@ -702,7 +702,7 @@
     },
     {
       "name": "doc: a report",
-      "line": "rep=1&battery=40&drawer=open",
+      "message": "rep=1&battery=40&drawer=open",
       "output": {
         "rep": 1,
         "battery": 40,
@@ -711,7 +711,7 @@
     },
     {
       "name": "percentages stay strings",
-      "line": "s=0%,40%,75%",
+      "message": "s=0%,40%,75%",
       "output": {
         "s": [
           "0%",
@@ -722,35 +722,35 @@
     },
     {
       "name": "a white stays a string",
-      "line": "c=2700k",
+      "message": "c=2700k",
       "output": {
         "c": "2700k"
       }
     },
     {
       "name": "a color stays a string",
-      "line": "c=ff3300",
+      "message": "c=ff3300",
       "output": {
         "c": "ff3300"
       }
     },
     {
       "name": "a color of digits reads as a number: the reader knows its keys",
-      "line": "c=112233",
+      "message": "c=112233",
       "output": {
         "c": 112233
       }
     },
     {
       "name": "number: negative decimal",
-      "line": "x=-1.25",
+      "message": "x=-1.25",
       "output": {
         "x": -1.25
       }
     },
     {
       "name": "names stay strings, even digits",
-      "line": "toName=12&toTags=007,3514K&evt=1",
+      "message": "toName=12&toTags=007,3514K&evt=1",
       "output": {
         "toName": "12",
         "toTags": [
@@ -762,7 +762,7 @@
     },
     {
       "name": "names keep their capitals: matching is exact",
-      "line": "toName=MyLamp&toTags=Odd",
+      "message": "toName=MyLamp&toTags=Odd",
       "output": {
         "toName": "MyLamp",
         "toTags": "Odd"
@@ -770,114 +770,114 @@
     },
     {
       "name": "number: zero",
-      "line": "x=0",
+      "message": "x=0",
       "output": {
         "x": 0
       }
     },
     {
       "name": "not canonical: trailing zero stays a string",
-      "line": "x=0.50",
+      "message": "x=0.50",
       "output": {
         "x": "0.50"
       }
     },
     {
       "name": "not canonical: leading zeros stay a string",
-      "line": "x=007",
+      "message": "x=007",
       "output": {
         "x": "007"
       }
     },
     {
       "name": "not canonical: -0 stays a string",
-      "line": "x=-0",
+      "message": "x=-0",
       "output": {
         "x": "-0"
       }
     },
     {
       "name": "not canonical: an exponent stays a string",
-      "line": "x=1e5",
+      "message": "x=1e5",
       "output": {
         "x": "1e5"
       }
     },
     {
       "name": "length: exactly 195 bytes",
-      "line": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "message": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "output": {
         "x": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     },
     {
-      "name": "error: empty line",
-      "line": "",
+      "name": "error: empty message",
+      "message": "",
       "error": "TypeError"
     },
     {
       "name": "error: a part without =",
-      "line": "x",
+      "message": "x",
       "error": "TypeError"
     },
     {
       "name": "error: an empty key",
-      "line": "=1",
+      "message": "=1",
       "error": "TypeError"
     },
     {
       "name": "error: an empty value",
-      "line": "x=",
+      "message": "x=",
       "error": "TypeError"
     },
     {
       "name": "error: a duplicate key",
-      "line": "x=1&x=2",
+      "message": "x=1&x=2",
       "error": "TypeError"
     },
     {
       "name": "error: a space",
-      "line": "x=a b",
+      "message": "x=a b",
       "error": "TypeError"
     },
     {
       "name": "error: = inside a value",
-      "line": "x=a=b",
+      "message": "x=a=b",
       "error": "TypeError"
     },
     {
       "name": "error: an empty list item",
-      "line": "x=1,,2",
+      "message": "x=1,,2",
       "error": "TypeError"
     },
     {
       "name": "error: a trailing comma",
-      "line": "x=1,",
+      "message": "x=1,",
       "error": "TypeError"
     },
     {
       "name": "error: an empty part",
-      "line": "&x=1",
+      "message": "&x=1",
       "error": "TypeError"
     },
     {
-      "name": "error: a # (encodeLine never writes one)",
-      "line": "x=#ff0000",
+      "name": "error: a # (encodeMessage never writes one)",
+      "message": "x=#ff0000",
       "error": "TypeError"
     },
     {
       "name": "error: a key starting with a digit",
-      "line": "1x=2",
+      "message": "1x=2",
       "error": "TypeError"
     },
     {
       "name": "error: a key of 13 characters",
-      "line": "thirteenchars=1",
+      "message": "thirteenchars=1",
       "error": "TypeError"
     },
     {
       "name": "error: 196 bytes",
-      "line": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "message": "x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "error": "RangeError"
     }
   ]

@@ -2,7 +2,7 @@
  * EventTest: a test tool that sends an event every 3 seconds.
  *
  * Events are resent until the page answers, and the page sees each one
- * exactly once (docs/WIREFORMAT.md, "Lines from devices"). This sketch
+ * exactly once (docs/MESSAGE_FORMAT.md, "Messages from devices"). This sketch
  * checks that on real boards: it sends `tick`, numbered on Serial, every 3
  * seconds, and examples/02-hello-device/ logs each event it gets. Unplug
  * the hub for a few seconds: the ticks sent meanwhile wait, and arrive

@@ -6,6 +6,9 @@
  * plugins the hub's pipes: today just hub.espnow, the radio.
  *
  * A few words:
+ * - Line: one line of text on the USB port. Requests and answers are lines.
+ *   What the hub carries over the radio are messages, in the format of
+ *   docs/MESSAGE_FORMAT.md, which the hub passes along without reading.
  * - Link: one open USB port (js/internal/SerialLink.mjs). The Hub talks
  *   through whichever link it's given; links come and go as the hub is
  *   unplugged and plugged back in, but the Hub object stays the same, so
@@ -27,7 +30,7 @@
  *
  * And why ignore everything before the probe's answer? A board with a
  * built-in USB port keeps what it wrote while nobody was listening, and
- * pours it out the moment the port opens: radio lines from minutes ago,
+ * pours it out the moment the port opens: messages from minutes ago,
  * often the first one cut in half. An old "evt=solved" must not reach the
  * page as if it just happened. The answer to our own fresh question marks
  * where the present begins.
@@ -74,15 +77,15 @@ export class Hub {
 
     // The radio pipe, as plugins see it (js/README.md, "The hub's pipes").
     this.espnow = Object.freeze({
-      broadcast: async line => {
-        await this.#request('espnow', `* ${line}`);
+      broadcast: async message => {
+        await this.#request('espnow', `* ${message}`);
       },
-      send: async (mac, line) => {
-        const answer = await this.#request('espnow', `${mac} ${line}`);
+      send: async (mac, message) => {
+        const answer = await this.#request('espnow', `${mac} ${message}`);
         return answer.ok === true;
       },
       on: (event, fn) => {
-        if (event === 'line') this.#listeners.add(fn);
+        if (event === 'message') this.#listeners.add(fn);
       },
     });
   }
@@ -158,27 +161,27 @@ export class Hub {
    * @param {string} line
    */
   handleLine (line) {
-    let message;
+    let said;
     try {
-      message = JSON.parse(line);
+      said = JSON.parse(line);
     } catch {
       return;   // a line cut short, or a board that isn't a hub
     }
-    if (typeof message !== 'object' || message === null) return;
+    if (typeof said !== 'object' || said === null) return;
 
     if (this.#probe) {
-      if (message.ev === 'hub' && message.id === this.#probe.id) {
-        this.#probe.resolve(withoutId(message));
+      if (said.ev === 'hub' && said.id === this.#probe.id) {
+        this.#probe.resolve(withoutId(said));
       }
       return;   // anything before the answer is old news
     }
     if (!this.#ready) return;
 
-    if (message.ev === 'hub') this.#gotReport(withoutId(message));
-    if (message.id !== undefined) this.#gotAnswer(message);
-    if (message.ev === 'espnow') {
-      const { from, rssi, line: text } = message;
-      for (const fn of this.#listeners) fn({ from, rssi, line: text });
+    if (said.ev === 'hub') this.#gotReport(withoutId(said));
+    if (said.id !== undefined) this.#gotAnswer(said);
+    if (said.ev === 'espnow') {
+      const { from, rssi, message: text } = said;
+      for (const fn of this.#listeners) fn({ from, rssi, message: text });
     }
   }
 
@@ -213,15 +216,15 @@ export class Hub {
   }
 
   // An answer arrived for a request.
-  #gotAnswer (message) {
+  #gotAnswer (answer) {
     this.#missed = 0;
-    if (message.ev === 'error') {
-      const error = new Error(`The hub said: ${message.error}`);
+    if (answer.ev === 'error') {
+      const error = new Error(`The hub said: ${answer.error}`);
       error.code = 'hub-error';
-      error.hubError = message.error;
-      this.#settle(message.id, null, error);
+      error.hubError = answer.error;
+      this.#settle(answer.id, null, error);
     } else {
-      this.#settle(message.id, message, null);
+      this.#settle(answer.id, answer, null);
     }
   }
 
@@ -270,9 +273,9 @@ export class Hub {
 
 
 /**
- * A message without its id.
+ * What the hub said, without its id.
  *
- * @param {object} message
+ * @param {object} said
  * @returns {object}
  */
 function withoutId ({ id, ...rest }) {

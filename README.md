@@ -12,7 +12,7 @@ This project is by [Rabbit Hole Recreation Services](https://rabbithole.rs). For
 
 Why not just buy some smart bulbs and an app? We tried. Effects in a room usually mean one of three things: expensive show-control gear and someone in a booth to run it; a pile of smart-home apps that each control their own brand and don't talk to each other; or a tangle of homemade gadgets, each built for one room and understood by one person. And all of them tend to depend on Wi-Fi, which in a hotel ballroom or a busy venue is exactly what you can't count on.
 
-We wanted something simpler: one small, cheap hub that talks to every device by its own radio, no Wi-Fi needed; one plain language that every device understands, from our LED strips to a little Arduino on a wire; and any web browser as the controller. Tell the room "candles flicker, the table goes red", and it happens, reliably, even when a radio message gets lost along the way.
+We wanted something simpler: one small, cheap hub that talks to every device by its own radio, no Wi-Fi needed; one plain language that every device understands, from our LED strips to a little Arduino on a wire; and any web browser as the controller. Tell the room "candles flicker, the table goes red", and it happens, reliably, even when a radio packet gets lost along the way.
 
 That's what this is: an SDK, short for "software development kit", the code and instructions you need to build with Scene Machine. It's open source so nobody has to start from scratch the way we did: use our designs as they are, build your own devices that join in, or connect the gear you already have.
 
@@ -61,7 +61,7 @@ Everything you need to build your own setup:
 
 - **The JavaScript SDK,** for web pages that run a room.
 - **The Arduino library,** for building devices and the hub on cheap ESP32 boards.
-- **The wire format,** the simple text messages every device understands, so anything that can read a line of text can join in, even a tiny Arduino on a wire.
+- **The message format,** the simple text messages every device understands, so anything that can read a line of text can join in, even a tiny Arduino on a wire.
 - **The hub's firmware.**
 
 All of it under the [MIT license](LICENSE), © Rabbit Hole Recreation Services, Limited: use it, change it, sell things built with it.
@@ -90,7 +90,7 @@ Scene Machine isn't the only way to bring a room to life, and some of these are 
 
 - [The JavaScript SDK](js/README.md): connect to a hub, add devices to a room, set their state.
 - [The Arduino SDK](arduino/README.md): what a device does, and the library to build one.
-- [The wire format](docs/WIREFORMAT.md): the messages devices receive.
+- [The message format](docs/MESSAGE_FORMAT.md): the messages devices receive.
 - [The hub](docs/HUB.md): its firmware and how the browser talks to it.
 - [Effects](docs/EFFECTS.md): the standard LED effects (draft).
 - [Architecture](docs/ARCHITECTURE.md): the decisions behind it all, and why.

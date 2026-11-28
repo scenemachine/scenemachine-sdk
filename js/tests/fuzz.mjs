@@ -1,5 +1,5 @@
 /**
- * fuzz.mjs: random test data for fuzzing the wire format.
+ * fuzz.mjs: random test data for fuzzing the message format.
  *
  * Fuzzing means throwing many random inputs, good and bad, at code to find
  * cases nobody thought to write a test for. The randomness here is seeded:

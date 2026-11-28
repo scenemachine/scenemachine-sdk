@@ -18,7 +18,7 @@
  * as long as a page averages under 10 states a second.
  *
  * How long does it last? A seq can go up to 999,999,999,999 (the largest
- * whole number a line may carry), which at ten a second is about 3,000
+ * whole number a message may carry), which at ten a second is about 3,000
  * years. Devices keep it in a 64-bit number, so nobody running a room in
  * 2050 has to think about it.
  */
@@ -26,7 +26,7 @@
 // The moment seq counts from: 2026-01-01 00:00 UTC.
 export const SEQ_EPOCH = Date.UTC(2026, 0, 1);
 
-// The largest seq: the largest whole number a line may carry.
+// The largest seq: the largest whole number a message may carry.
 const MAX_SEQ = 999999999999;
 
 

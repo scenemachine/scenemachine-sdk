@@ -16,7 +16,7 @@
  *
  * @example
  * test('a tag filter', assert => {
- *   assert.equal(toWire(...), 'seq=1042&toTags=odd&effect=flame');
+ *   assert.equal(toMessage(...), 'seq=1042&toTags=odd&effect=flame');
  * });
  */
 

@@ -120,10 +120,10 @@ test('USB: old lines waiting in the hub never reach a plugin',
     const { usb, hub, serial, clock } = makeUsb();
     const board = makeHub();
     board.backlog = '&test=full"}\n' + JSON.stringify({
-      ev: 'espnow', from: STRIP, rssi: -40, line: 'evt=solved&es=1',
+      ev: 'espnow', from: STRIP, rssi: -40, message: 'evt=solved&es=1',
     }) + '\n';
     const heard = [];
-    hub.espnow.on('line', message => heard.push(message));
+    hub.espnow.on('message', event => heard.push(event));
     serial.plug(board, { permitted: true });
     usb.start();
     await settle(clock);
@@ -131,7 +131,7 @@ test('USB: old lines waiting in the hub never reach a plugin',
     assert.deepEqual(heard, []);
     board.radio(STRIP, 'evt=solved&es=2');
     await settle(clock);
-    assert.deepEqual(heard.map(h => h.line), ['evt=solved&es=2'],
+    assert.deepEqual(heard.map(h => h.message), ['evt=solved&es=2'],
       'new ones do');
   });
 
@@ -145,7 +145,7 @@ test('USB: answers split across chunks still work', async assert => {
   const sent = hub.espnow.broadcast('seq=1');
   await settle(clock);
   await sent;
-  assert.deepEqual(board.sent, [{ to: '*', line: 'seq=1' }]);
+  assert.deepEqual(board.sent, [{ to: '*', message: 'seq=1' }]);
 });
 
 test('USB: a hub open in another tab is "busy", and moves over when free',
@@ -341,7 +341,7 @@ test('USB: set() reaches the hub, and waits through an unplug',
     room.hubChanged({ connected: true, hub: hub.report, problem: null });
     await settle(clock);
     assert.equal(board.sent.length, 1, 'delivered on connecting');
-    assert.ok(board.sent[0].line.includes('effect=flame'));
+    assert.ok(board.sent[0].message.includes('effect=flame'));
 
     serial.unplug(port);
     await settle(clock);

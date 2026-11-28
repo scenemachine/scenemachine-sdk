@@ -1,36 +1,40 @@
 /**
- * wire.test.mjs: tests for js/internal/wire.mjs, the code that turns objects
- * into lines of text for devices, and back.
+ * message.test.mjs: tests for js/internal/message.mjs, the code that turns
+ * objects into messages for devices, and back.
  *
- * - The shared test vectors (docs/test-vectors/wire.json): examples of objects
- *   and the exact line each must become, or the exact error. The same file
- *   will test the Arduino side, so both agree.
+ * - The shared test vectors (docs/test-vectors/messages.json): examples of
+ *   objects and the exact message each must become, or the exact error. The
+ *   same file tests the Arduino side (arduino/tests/message_test.py), so both
+ *   agree.
  * - Values plain JSON can't hold (NaN, undefined), tested here instead.
- * - toWire() and fromWire(), the friendlier wrappers.
- * - Round trips: object to line and back gives the same thing.
+ * - toMessage() and fromMessage(), the friendlier wrappers.
+ * - Round trips: object to message and back gives the same thing.
  * - Fuzzing: thousands of random objects, each of which must either become a
- *   valid line that round-trips or be refused with one of the two errors.
+ *   valid message that round-trips or be refused with one of the two errors.
  */
 import { test } from './runner.mjs';
 import {
-  encodeLine, decodeLine, toWire, fromWire, RESERVED, MAX_LINE,
-} from '../internal/wire.mjs';
+  encodeMessage, decodeMessage, toMessage, fromMessage, RESERVED, MAX_MESSAGE,
+} from '../internal/message.mjs';
 import { seededRandom, randomFlat } from './fuzz.mjs';
-import vectors from '../../docs/test-vectors/wire.json' with { type: 'json' };
+import vectors from '../../docs/test-vectors/messages.json' with {
+  type: 'json',
+};
 
 const ERRORS = { TypeError, RangeError };
 const NAME_KEYS = ['toName', 'toType', 'toTags', 'evt'];
 
-// ---- The shared vectors (docs/test-vectors/wire.json) ----
+// ---- The shared vectors (docs/test-vectors/messages.json) ----
 
 for (const v of vectors.encode) {
   test(`encode: ${v.name}`, assert => {
     if (v.error) {
-      assert.throws(() => encodeLine(v.input), ERRORS[v.error]);
+      assert.throws(() => encodeMessage(v.input), ERRORS[v.error]);
     } else {
-      const line = encodeLine(v.input);
-      assert.equal(line, v.line);
-      assert.equal(encodeLine(decodeLine(line)), line, 'round trip');
+      const message = encodeMessage(v.input);
+      assert.equal(message, v.message);
+      assert.equal(encodeMessage(decodeMessage(message)), message,
+        'round trip');
     }
   });
 }
@@ -38,63 +42,64 @@ for (const v of vectors.encode) {
 for (const v of vectors.decode) {
   test(`decode: ${v.name}`, assert => {
     if (v.error) {
-      assert.throws(() => decodeLine(v.line), ERRORS[v.error]);
+      assert.throws(() => decodeMessage(v.message), ERRORS[v.error]);
     } else {
-      assert.deepEqual(decodeLine(v.line), v.output);
+      assert.deepEqual(decodeMessage(v.message), v.output);
     }
   });
 }
 
-test('vectors: the limit matches MAX_LINE', assert => {
-  assert.equal(vectors.maxLine, MAX_LINE);
+test('vectors: the limit matches MAX_MESSAGE', assert => {
+  assert.equal(vectors.maxMessage, MAX_MESSAGE);
 });
 
 // ---- Values JSON can't express ----
 
 test('encode: NaN, Infinity, BigInt, functions, symbols refused', assert => {
   for (const bad of [NaN, Infinity, -Infinity, 10n, () => 1, Symbol('x')]) {
-    assert.throws(() => encodeLine({ x: bad }), TypeError, String(typeof bad));
+    assert.throws(() => encodeMessage({ x: bad }), TypeError,
+      String(typeof bad));
   }
 });
 
 test('encode: undefined is left out, like null', assert => {
-  assert.equal(encodeLine({ effect: 'off', x: undefined }), 'effect=off');
+  assert.equal(encodeMessage({ effect: 'off', x: undefined }), 'effect=off');
 });
 
 test('encode: a class instance is refused, as value or object', assert => {
-  assert.throws(() => encodeLine({ x: new Date(0) }), TypeError);
-  assert.throws(() => encodeLine(new Map()), TypeError);
-  assert.throws(() => encodeLine(null), TypeError);
-  assert.throws(() => encodeLine([1]), TypeError);
+  assert.throws(() => encodeMessage({ x: new Date(0) }), TypeError);
+  assert.throws(() => encodeMessage(new Map()), TypeError);
+  assert.throws(() => encodeMessage(null), TypeError);
+  assert.throws(() => encodeMessage([1]), TypeError);
 });
 
 test('decode: a non-string is refused', assert => {
-  assert.throws(() => decodeLine(42), TypeError);
-  assert.throws(() => decodeLine(undefined), TypeError);
+  assert.throws(() => decodeMessage(42), TypeError);
+  assert.throws(() => decodeMessage(undefined), TypeError);
 });
 
-// ---- toWire and fromWire ----
+// ---- toMessage and fromMessage ----
 
-test('toWire: the doc examples', assert => {
+test('toMessage: the doc examples', assert => {
   assert.equal(
-    toWire({
+    toMessage({
       seq: 1042,
       filter: { tags: ['odd'] },
       values: { effect: 'flame', color: '#FF3300', fade: 200 },
     }),
     'seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200');
   assert.equal(
-    toWire({
+    toMessage({
       seq: 1043,
       filter: { type: 'strip', tags: ['over', 'odd'] },
       values: { effect: 'throb', speed: 0.6 },
     }),
     'seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6');
   assert.equal(
-    toWire({ seq: 1044, values: { effect: 'off' } }),
+    toMessage({ seq: 1044, values: { effect: 'off' } }),
     'seq=1044&effect=off');
   assert.equal(
-    toWire({
+    toMessage({
       seq: 1045,
       filter: { name: 'vault-lock' },
       values: { locked: false },
@@ -103,20 +108,20 @@ test('toWire: the doc examples', assert => {
     'seq=1045&toName=vault-lock&ack=1&locked=0');
 });
 
-test('toWire: tags are sorted and de-duplicated', assert => {
+test('toMessage: tags are sorted and de-duplicated', assert => {
   const filter = { tags: ['over', 'odd', 'over'] };
   assert.equal(
-    toWire({ seq: 1, filter, values: { e: 1 } }),
+    toMessage({ seq: 1, filter, values: { e: 1 } }),
     'seq=1&toTags=odd,over&e=1');
 });
 
-test('toWire: a one-tag filter is a single value', assert => {
+test('toMessage: a one-tag filter is a single value', assert => {
   assert.equal(
-    toWire({ seq: 1, filter: { tags: ['odd'] }, values: { e: 1 } }),
+    toMessage({ seq: 1, filter: { tags: ['odd'] }, values: { e: 1 } }),
     'seq=1&toTags=odd&e=1');
 });
 
-test('toWire: bad filters are refused', assert => {
+test('toMessage: bad filters are refused', assert => {
   const bad = {
     'tags as a string': { tags: 'over,odd' },
     'empty tags': { tags: [] },
@@ -126,71 +131,72 @@ test('toWire: bad filters are refused', assert => {
   };
   for (const [why, filter] of Object.entries(bad)) {
     assert.throws(
-      () => toWire({ seq: 1, filter, values: { e: 1 } }), TypeError, why);
+      () => toMessage({ seq: 1, filter, values: { e: 1 } }), TypeError, why);
   }
 });
 
-test('toWire: reserved keys are refused in values', assert => {
+test('toMessage: reserved keys are refused in values', assert => {
   for (const key of RESERVED) {
     assert.throws(
-      () => toWire({ seq: 1, values: { [key]: 5 } }), TypeError, key);
+      () => toMessage({ seq: 1, values: { [key]: 5 } }), TypeError, key);
   }
 });
 
-test('toWire: seq is required', assert => {
-  assert.throws(() => toWire({ values: { effect: 'off' } }), TypeError);
+test('toMessage: seq is required', assert => {
+  assert.throws(() => toMessage({ values: { effect: 'off' } }), TypeError);
 });
 
-test('fromWire: a state comes back in toWire\'s shape', assert => {
-  const line = 'seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6';
-  assert.deepEqual(fromWire(line), {
+test('fromMessage: a state comes back in toMessage\'s shape', assert => {
+  const message =
+    'seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6';
+  assert.deepEqual(fromMessage(message), {
     seq: 1043,
     filter: { type: 'strip', tags: ['odd', 'over'] },
     values: { effect: 'throb', speed: 0.6 },
   });
 });
 
-test('fromWire: one tag still comes back as a list', assert => {
+test('fromMessage: one tag still comes back as a list', assert => {
   assert.deepEqual(
-    fromWire('seq=1&toTags=odd&effect=off').filter, { tags: ['odd'] });
+    fromMessage('seq=1&toTags=odd&effect=off').filter, { tags: ['odd'] });
 });
 
-test('fromWire: no filter means an empty one', assert => {
+test('fromMessage: no filter means an empty one', assert => {
   assert.deepEqual(
-    fromWire('seq=1044&effect=off'),
+    fromMessage('seq=1044&effect=off'),
     { seq: 1044, filter: {}, values: { effect: 'off' } });
 });
 
-test('fromWire: device lines', assert => {
+test('fromMessage: device messages', assert => {
   assert.deepEqual(
-    fromWire('ack=1045&name=vault-lock'),
+    fromMessage('ack=1045&name=vault-lock'),
     { ack: 1045, filter: {}, values: { name: 'vault-lock' } });
   assert.deepEqual(
-    fromWire('evt=solved&es=3071&tries=4'),
+    fromMessage('evt=solved&es=3071&tries=4'),
     { evt: 'solved', es: 3071, filter: {}, values: { tries: 4 } });
   assert.deepEqual(
-    fromWire('rep=1&battery=40&drawer=open'),
+    fromMessage('rep=1&battery=40&drawer=open'),
     { rep: 1, filter: {}, values: { battery: 40, drawer: 'open' } });
   assert.deepEqual(
-    fromWire('got=3071'),
+    fromMessage('got=3071'),
     { got: 3071, filter: {}, values: {} });
 });
 
-test('toWire and fromWire round trip', assert => {
+test('toMessage and fromMessage round trip', assert => {
   const message = {
     seq: 7,
     filter: { name: 'over-03', type: 'strip', tags: ['odd'] },
     values: { effect: 'stripes', starts: ['0%', '50%'] },
   };
-  assert.deepEqual(fromWire(toWire(message)), message);
+  assert.deepEqual(fromMessage(toMessage(message)), message);
 });
 
 // ---- Round trips and fuzzing ----
 
 
 /**
- * What decodeLine(encodeLine(flat)) should give, worked out independently of
- * wire.mjs from the rules in docs/WIREFORMAT.md.
+ * What decodeMessage(encodeMessage(flat)) should give, worked out
+ * independently of message.mjs from the rules in docs/MESSAGE_FORMAT.md.
  *
  * @param {Object<string, *>} flat
  * @returns {Object<string, *>}
@@ -246,9 +252,9 @@ function fuzz (assert, seed, cases) {
   for (let i = 0; i < cases; i++) {
     const where = `seed ${seed}, case ${i}`;
     const flat = randomFlat(random);
-    let line;
+    let message;
     try {
-      line = encodeLine(flat);
+      message = encodeMessage(flat);
     } catch (error) {
       if (!(error instanceof TypeError) && !(error instanceof RangeError)) {
         assert.fail(where,
@@ -257,15 +263,16 @@ function fuzz (assert, seed, cases) {
       continue;
     }
     encoded++;
-    if (line.length > MAX_LINE || !/^[A-Za-z0-9._\-=&,%]+$/.test(line)) {
-      assert.fail(where, `bad line ${line}`);
+    const allowed = /^[A-Za-z0-9._\-=&,%]+$/;
+    if (message.length > MAX_MESSAGE || !allowed.test(message)) {
+      assert.fail(where, `bad message ${message}`);
       continue;
     }
-    const decoded = decodeLine(line);
-    if (encodeLine(decoded) !== line) {
-      assert.fail(where, `encode(decode(line)) changed ${line}`);
+    const decoded = decodeMessage(message);
+    if (encodeMessage(decoded) !== message) {
+      assert.fail(where, `encode(decode(message)) changed ${message}`);
     }
-    assert.deepEqual(decoded, normalize(flat), `${where}, line ${line}`);
+    assert.deepEqual(decoded, normalize(flat), `${where}, message ${message}`);
   }
   assert.ok(encoded > cases / 10, `seed ${seed}: only ${encoded} of ` +
     `${cases} cases encoded; the generator needs more valid values`);

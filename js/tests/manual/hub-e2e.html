@@ -96,9 +96,9 @@ async function findListener () {
           tail = lines.pop();
           for (const line of lines) {
             try {
-              const message = JSON.parse(line);
-              if (message.ev === 'listener') me = message;
-              if (message.ev === 'heard') heard.push(message);
+              const said = JSON.parse(line);
+              if (said.ev === 'listener') me = said;
+              if (said.ev === 'heard') heard.push(said);
             } catch {
               // a line cut short
             }
@@ -146,18 +146,18 @@ async function main () {
   listener.heard.length = 0;
   sm.set({ name: 'listener' }, { effect: 'solid', color: `#${color}` });
   for (let i = 0; i < 20; i++) {
-    if (listener.heard.some(h => h.line.includes(color))) break;
+    if (listener.heard.some(h => h.message.includes(color))) break;
     await wait(50);
   }
-  const copies = listener.heard.filter(h => h.line.includes(color));
+  const copies = listener.heard.filter(h => h.message.includes(color));
   check('set() reached the Listener over the radio', copies.length > 0,
-    copies[0] ? `"${copies[0].line}", ${copies.length} copies` : '');
+    copies[0] ? `"${copies[0].message}", ${copies.length} copies` : '');
   check('...from the hub\'s MAC', copies[0]?.from === sm.hub.mac,
     copies[0]?.from);
 
   const before = copies.length;
   await wait(2500);   // two refreshes
-  const refreshed = listener.heard.filter(h => h.line.includes(color));
+  const refreshed = listener.heard.filter(h => h.message.includes(color));
   check('the refresh keeps sending the latest state',
     refreshed.length > before, `${before} copies, then ${refreshed.length}`);
 

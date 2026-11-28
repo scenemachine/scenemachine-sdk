@@ -9,23 +9,24 @@
  * that door has to work, and this file shows anyone exactly how to build one
  * (js/README.md, "Writing a plugin").
  *
- * - apply() sends a state. Normally that's one broadcast, a line every
- *   device in range hears; each device checks the filter in the line and acts
- *   only if it's meant. Why not a message to each device? One radio packet
- *   reaches every device at the same moment, so a whole room changes
+ * - apply() sends a state. Normally that's one broadcast, a message every
+ *   device in range hears; each device checks the filter in the message and
+ *   acts only if it's meant. Why not a message to each device? One radio
+ *   packet reaches every device at the same moment, so a whole room changes
  *   together, and the radio stays quiet. With confirm, it instead sends the
- *   line to each device's MAC address (its hardware id) asking for an ack, a
- *   "got it", and resends until each answers or time runs out.
+ *   message to each device's MAC address (its hardware id) asking for an
+ *   ack, a "got it", and resends until each answers or time runs out.
  * - listen() reads what devices send back: acks, events ("something
  *   happened", which this plugin answers with got= so the device stops
  *   resending) and reports ("how things are now").
  *
- * Lines are built and read by js/internal/wire.mjs (docs/WIREFORMAT.md).
+ * Messages are built and read by js/internal/message.mjs
+ * (docs/MESSAGE_FORMAT.md).
  */
 
-import { toWire, fromWire, encodeLine } from '../internal/wire.mjs';
+import { toMessage, fromMessage, encodeMessage } from '../internal/message.mjs';
 
-// How often a confirmed line is resent while waiting for an ack.
+// How often a confirmed message is resent while waiting for an ack.
 export const RESEND_MS = 250;
 
 // How many recent event numbers to remember per device, to drop repeats.
@@ -58,7 +59,7 @@ export class SceneMachinePlugin {
     const { seq, filter, fade, confirm, timeoutMs = 2000, clock } = options;
     const withFade = fade ? { ...values, fade } : values;
     if (!confirm) {
-      await hub.espnow.broadcast(toWire({ seq, filter, values: withFade }));
+      await hub.espnow.broadcast(toMessage({ seq, filter, values: withFade }));
       return { confirmed: [] };
     }
     const results = await Promise.all(devices.map(device => this.#confirm(
@@ -79,38 +80,38 @@ export class SceneMachinePlugin {
    * @param {function(Error, string): void} room.error
    */
   listen (hub, room) {
-    hub.espnow.on('line', ({ from, rssi, line }) => {
+    hub.espnow.on('message', ({ from, rssi, message }) => {
       if (!room.known(from)) return;
-      let message;
+      let heard;
       try {
-        message = fromWire(line);
+        heard = fromMessage(message);
       } catch (error) {
-        room.error(error, `a line from ${from}`);
+        room.error(error, `a message from ${from}`);
         return;
       }
       room.heard(from, rssi);
-      if (message.ack !== undefined && message.seq === undefined) {
-        this.#gotAck(from, message.ack);
+      if (heard.ack !== undefined && heard.seq === undefined) {
+        this.#gotAck(from, heard.ack);
       }
-      if (message.evt !== undefined) this.#gotEvent(hub, room, from, message);
-      if (message.rep !== undefined) room.report(from, message.values);
+      if (heard.evt !== undefined) this.#gotEvent(hub, room, from, heard);
+      if (heard.rep !== undefined) room.report(from, heard.values);
     });
   }
 
   /**
-   * Sends a confirmed line to one device until it acks or time runs out.
+   * Sends a confirmed message to one device until it acks or time runs out.
    *
    * @returns {Promise<boolean>} whether it acked
    */
   async #confirm (hub, clock, device, seq, values, timeoutMs) {
-    const line = toWire({
+    const message = toMessage({
       seq, filter: { name: device.name }, values, ack: true,
     });
     const key = `${device.id}|${seq}`;
     const deadline = clock.now() + timeoutMs;
     while (clock.now() < deadline) {
       if (this.#acked.delete(key)) return true;
-      await hub.espnow.send(device.id, line);
+      await hub.espnow.send(device.id, message);
       const wait = Math.min(RESEND_MS, deadline - clock.now());
       if (await this.#waitForAck(clock, key, wait)) return true;
     }
@@ -146,19 +147,19 @@ export class SceneMachinePlugin {
   }
 
   // An event arrived: answer it, and pass it on unless it's a repeat.
-  #gotEvent (hub, room, from, message) {
-    const es = message.es;
+  #gotEvent (hub, room, from, heard) {
+    const es = heard.es;
     if (!Number.isInteger(es)) {
       room.error(new TypeError('An event without an es number'), from);
       return;
     }
-    hub.espnow.send(from, encodeLine({ got: es }))
+    hub.espnow.send(from, encodeMessage({ got: es }))
       .catch(error => room.error(error, `answering an event from ${from}`));
     const recent = this.#recentEvents.get(from) ?? [];
     if (recent.includes(es)) return;
     recent.push(es);
     if (recent.length > EVENT_MEMORY) recent.shift();
     this.#recentEvents.set(from, recent);
-    room.event(from, message.evt, message.values);
+    room.event(from, heard.evt, heard.values);
   }
 }

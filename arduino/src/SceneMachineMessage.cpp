@@ -1,9 +1,9 @@
 /**
- * SceneMachineLine.cpp: the rules of the wire format, checked one
- * character at a time (docs/WIREFORMAT.md, "The rules of fromWire()").
+ * SceneMachineMessage.cpp: the rules of the message format, checked one
+ * character at a time (docs/MESSAGE_FORMAT.md, "The rules of fromMessage()").
  */
 
-#include "SceneMachineLine.h"
+#include "SceneMachineMessage.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -31,7 +31,7 @@ static bool isWordChar(char c) {
 }
 
 
-// The characters a line may have: words, the separators, and %.
+// The characters a message may have: words, the separators, and %.
 static bool isLineChar(char c) {
   return isWordChar(c) || c == '=' || c == '&' || c == ',' || c == '%';
 }
@@ -159,9 +159,9 @@ SceneMachineValue SceneMachineValue::item(uint8_t index) const {
 }
 
 
-bool SceneMachineLine::read(const char *text, size_t len) {
+bool SceneMachineMessage::read(const char *text, size_t len) {
   clear();
-  if (len > SM_MAX_LINE) {
+  if (len > SM_MAX_MESSAGE) {
     problem_ = TOO_LONG;
     return false;
   }
@@ -177,7 +177,7 @@ bool SceneMachineLine::read(const char *text, size_t len) {
 }
 
 
-void SceneMachineLine::clear() {
+void SceneMachineMessage::clear() {
   text_[0] = 0;
   len_ = 0;
   problem_ = NO_PROBLEM;
@@ -185,10 +185,10 @@ void SceneMachineLine::clear() {
 
 
 /**
- * Checks the line in text_ against every rule, turning each & into a zero
+ * Checks the message in text_ against every rule, turning each & into a zero
  * as it goes.
  */
-bool SceneMachineLine::check(size_t len) {
+bool SceneMachineMessage::check(size_t len) {
   if (len == 0) return false;
   for (size_t i = 0; i < len; i++) {
     if (!isLineChar(text_[i])) return false;
@@ -232,7 +232,7 @@ bool SceneMachineLine::check(size_t len) {
 }
 
 
-SceneMachineValue SceneMachineLine::operator[](const char *key) const {
+SceneMachineValue SceneMachineMessage::operator[](const char *key) const {
   size_t keyLen = strlen(key);
   for (size_t at = 0; at < len_;) {
     const char *part = text_ + at;
@@ -247,7 +247,7 @@ SceneMachineValue SceneMachineLine::operator[](const char *key) const {
 }
 
 
-uint8_t SceneMachineLine::keys() const {
+uint8_t SceneMachineMessage::keys() const {
   if (len_ == 0) return 0;
   uint8_t n = 1;
   for (uint8_t i = 0; i < len_; i++) {
@@ -257,7 +257,7 @@ uint8_t SceneMachineLine::keys() const {
 }
 
 
-const char *SceneMachineLine::key(uint8_t index) const {
+const char *SceneMachineMessage::key(uint8_t index) const {
   // Keys aren't zero-ended (an = follows), so copy the one asked for.
   static char found[SM_MAX_KEY + 1];
   found[0] = 0;
