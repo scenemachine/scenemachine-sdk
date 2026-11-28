@@ -354,9 +354,10 @@ export class SceneMachine {
 
   /**
    * Lets a device go from the room. Its settings go back to its sketch's.
+   * One that doesn't answer leaves the list anyway, with unpaired false.
    *
    * @param {string} name
-   * @returns {Promise<void>}
+   * @returns {Promise<{unpaired: boolean}>}
    */
   removeDevice (name) {
     return this.#room.removeDevice(name);

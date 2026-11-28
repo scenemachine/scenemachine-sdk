@@ -50,7 +50,7 @@ The network pipes need the hub on Wi-Fi. Without it they answer with `no-lan`, a
 
 The browser and the hub exchange lines over USB. Requests go down as plain text, one line each, so you can drive a hub by hand from the Arduino Serial Monitor (115200 baud, newline). Everything coming back is one JSON line per event.
 
-> **Built so far:** `hub status`, `hub room=` (milestone 7) and the `espnow` pipe. The other pipes, and the hub's USB name and landing page, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
+> **Built so far:** `hub status`, `hub room=` (milestone 7), `hub pair` and signing (milestone 9), and the `espnow` pipe. The other pipes, and the hub's USB name and landing page, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
 
 ```
 → hub id=1 status
@@ -58,12 +58,12 @@ The browser and the hub exchange lines over USB. Requests go down as plain text,
 → espnow id=3 02:00:00:00:00:01 seq=1043&toName=vault-lock&ack=1&locked=0
 → hub id=4 room=choshu-north
 
-← {"ev":"hub","id":1,"kind":"hub","protocol":1,"firmware":"0.1.0","chip":"esp32s3",
+← {"ev":"hub","id":1,"kind":"hub","protocol":2,"firmware":"0.2.0","chip":"esp32s3",
     "usb":"jtag","mac":"02:00:00:00:00:0A","channel":1,"queue":8,"room":"",
-    "radio":true,"dropped":0,"uptime":81234}
+    "signed":true,"radio":true,"dropped":0,"uptime":81234}
 ← {"ev":"sent","id":3,"ok":true}
 ← {"ev":"sent","id":2}
-← {"ev":"espnow","from":"02:00:00:00:00:01","rssi":-71,"message":"ack=1043&name=vault-lock"}
+← {"ev":"espnow","from":"02:00:00:00:00:01","rssi":-71,"auth":"ok","message":"ack=1043&name=vault-lock"}
 
 later:
 → udp id=4 192.168.1.40:4003 {"msg":{"cmd":"turn","data":{"value":1}}}
@@ -77,7 +77,8 @@ later:
 ### Requests
 
 - **A request is `<pipe> id=<n> <the rest>`.** The pipe says what it's for: `hub` for the hub itself, `espnow` for the radio. The id is a whole number of up to 12 digits, chosen by the SDK. It's separate from any `seq` in the message, because the hub never reads messages, a confirmed state resends the same `seq` many times, and `got=` messages and the other pipes have no `seq` at all. A request typed by hand may leave the id out; its answer then has none either.
-- **`espnow` takes an address and a message.** `*` broadcasts; a MAC (`AA:BB:CC:DD:EE:FF`, either case) sends to one device. Everything after the address's space is the message ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)), passed on untouched: the hub never parses messages. It checks only what the radio needs: 1 to 250 bytes, and no control characters.
+- **`espnow` takes an address and a message.** `*` broadcasts; a MAC (`AA:BB:CC:DD:EE:FF`, either case) sends to one device. Everything after the address's space is the message ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)), passed on as it is, apart from the signature the hub puts on the end ([Signing](#signing)). It checks only what the radio needs: 1 to 220 bytes (leaving room for the signature), and no control characters.
+- **`hub pair <MAC> <public key> [<room>]`** pairs a device in no room: the hub does the key exchange, using the public key from the device's `iam`, and sends the device the room key, locked. The room is the hub's own unless given. Answered like a message to one device, `{"ev":"sent","id":5,"ok":true}`, once the radio has delivered it; the device's `iam` follows. It takes the hub about a quarter of a second.
 - **`hub` requests are for the hub itself.** Today: `status`, and `room=<room>`, which saves the hub's room in its flash and answers with the report. Later, `name` and `url`, saved too and taking effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)); until then they're answered with `unsupported`. Unlike messages, a name and URL may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio. A room does go over the radio, to devices being paired, so it follows the rule for names: letters, digits, `.`, `_` and `-`, at most 32.
 - **Lines end with a newline.** A carriage return is ignored, and so is a blank line.
 
@@ -103,6 +104,7 @@ The errors are:
 - `queue full`
 - `radio refused`
 - `bad room`: a character a room can't have
+- `bad key`: `hub pair` with a public key that isn't one
 - `unsupported`: `name` and `url`, until the hub's USB-OTG firmware
 - `bad id`, answered without an id, since the id is what was wrong
 
@@ -120,7 +122,24 @@ The hub sends each broadcast 5 times, at the slowest radio rate, for range ([Wha
 
 ### Messages from devices
 
-Messages from devices (acks, events, reports) come up as `espnow` events, untouched, with the sender's MAC and signal strength (`rssi`, in dBm). The message is escaped only as JSON needs: quotes, backslashes and control characters. Answering an event (`got=`) is the SDK's job, not the hub's, so the hub stays thin.
+Messages from devices (acks, events, reports) come up as `espnow` events, with the sender's MAC, signal strength (`rssi`, in dBm), and `auth`, how its signature checked out. The message is escaped only as JSON needs: quotes, backslashes and control characters. Answering an event (`got=`) is the SDK's job, not the hub's, so the hub stays thin.
+
+### Signing
+
+Every hub has a **room key**, 32 random bytes made the first time it starts and kept in its flash ([SECURITY.md](SECURITY.md#the-room-key)); its report says `"signed":true`.
+
+- **Going out,** the hub signs every message: `&sig=` and an 8-character tag on the end of a state, and `&ctr=<n>&sig=...` on anything else, `ctr` being the hub's own counter, kept ahead in flash so it never goes back ([MESSAGE_FORMAT.md, "Signed messages"](MESSAGE_FORMAT.md#signed-messages)). Devices in no room ignore it; paired devices require it.
+- **Coming in,** the hub checks a signed message with the room key, takes its counter and signature off, and says how it went in `auth`:
+
+  | `auth` | Meaning |
+  |---|---|
+  | `ok` | signed with the room key, and newer than the last from that device |
+  | `old` | signed right, but not newer: a copy played back |
+  | `bad` | the wrong signature: not from this room |
+  | `none` | not signed: a device in no room, or older firmware |
+
+  The hub keeps the last counter from each of up to 32 devices in memory, and for events in flash too, so a recorded event played back after the hub restarts is still `old`.
+- **A device paired again** starts from wherever its counter is: `hub pair` forgets the last one heard from it.
 
 The radio hands over each packet at any moment, on its own task, so the hub copies it into a small ring of 16 slots and writes it out from its main loop. If the ring overflows, the oldest packet is dropped and counted in the report's `dropped`.
 
@@ -131,14 +150,15 @@ The hub describes itself in one `hub` event:
 | Field | Example | Meaning |
 |---|---|---|
 | `kind` | `hub` | always `hub` |
-| `protocol` | `1` | this protocol's version; it changes only when an older SDK couldn't talk to the hub |
-| `firmware` | `0.1.0` | the hub firmware's version |
+| `protocol` | `2` | this protocol's version; it changes only when an older SDK couldn't talk to the hub (2: signing and `hub pair`) |
+| `firmware` | `0.2.0` | the hub firmware's version |
 | `chip` | `esp32s3` | the chip family: `esp32s3`, `esp32c3`, `esp32c6`, `esp32`, ... |
 | `usb` | `jtag` | how it reaches USB: `otg`, `jtag` or `bridge` ([Hub boards](#hub-boards)) |
 | `mac` | `02:00:00:00:00:0A` | its radio's MAC; devices store it when paired |
 | `channel` | `1` | its radio channel, fixed at 1 until the hub joins a venue's Wi-Fi, which decides it ([roadmap](../ROADMAP.md), milestone 10) |
 | `queue` | `8` | how many requests it holds at a time: the SDK's limit for unanswered requests |
 | `room` | `choshu-north` | the room it belongs to, set by the page (`hub room=`), or `""` |
+| `signed` | `true` | it signs what it sends and checks what it hears ([Signing](#signing)) |
 | `radio` | `true` | whether the radio started |
 | `dropped` | `0` | packets heard but dropped because the ring was full |
 | `uptime` | `81234` | milliseconds since the hub started; if it goes down, the hub restarted |

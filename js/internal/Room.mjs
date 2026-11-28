@@ -92,6 +92,7 @@ export class Room {
     this.#hub = hub;
     const room = {
       known: id => this.#registry.byId(id) !== undefined,
+      pairedHere: id => this.#registry.byId(id)?.paired === true,
       heard: (id, rssi) => this.#heard(id, rssi),
       event: (id, event, values) => this.#deviceEvent(id, event, values),
       report: (id, values) => this.#report(id, values),
@@ -263,6 +264,13 @@ export class Room {
    * @throws {TypeError} a name another device has, or a bad value
    */
   async addDevice (found, changes = {}) {
+    if (found.paired === 'other') {
+      const error = new Error(`${found.name} belongs to another room ` +
+        `(${found.room ?? 'no name'}). It can be added once it's in no room: ` +
+        'unpaired by its own hub, or switched off and on 5 times.');
+      error.code = 'paired-elsewhere';
+      throw error;
+    }
     const plugin = this.#pluginFor(found, 'pair');
     this.#checkName(changes.name, found.id);
     const { messageChanges, clear } = splitChanges(changes);
@@ -327,19 +335,30 @@ export class Room {
 
   /**
    * Lets a device go: it leaves the room, and its settings are back to the
-   * sketch's.
+   * sketch's. One that doesn't answer (switched off, or reset and taken by
+   * another room) leaves the list anyway, and unpaired comes back false:
+   * if it's only off, it's still paired, and joins the list again the next
+   * time it's heard.
    *
    * @param {string} name
+   * @returns {Promise<{unpaired: boolean}>}
    */
   async removeDevice (name) {
     const device = this.#registry.byName(name);
     if (!device) throw new TypeError(`There's no device called "${name}"`);
     const plugin = this.#pluginFor(device, 'unpair');
-    this.#setUp(await plugin.unpair(this.#hubFor(plugin), device,
-      { clock: this.#clock }));
+    let unpaired = true;
+    try {
+      this.#setUp(await plugin.unpair(this.#hubFor(plugin), device,
+        { clock: this.#clock }));
+    } catch (error) {
+      if (error.code !== 'no-answer') throw error;
+      unpaired = false;
+    }
     if (this.#registry.remove(device.id)) {
       this.#events.emit('devices-changed', { list: this.devices });
     }
+    return { unpaired };
   }
 
   /**
@@ -450,12 +469,17 @@ export class Room {
     if (found.paired !== 'here') return;
     const { id, plugin, name, type, tags, nickname, settings } = found;
     const saved = { id, plugin, name, type, tags, nickname, settings,
-      data: before?.data ?? {} };
+      paired: true, data: before?.data ?? {} };
+    const live = {
+      board: found.board ?? null, firmware: found.firmware ?? null,
+    };
     const same = before && JSON.stringify(savedOf(before)) ===
-      JSON.stringify(savedOf(saved));
+      JSON.stringify(savedOf(saved)) && before.board === live.board &&
+      before.firmware === live.firmware;
     if (same) return;
     try {
       this.#registry.put(saved);
+      this.#registry.update(id, live);
     } catch (error) {
       this.#error(error, `adding ${id}`);
       return;
@@ -580,8 +604,10 @@ function settingsCheck (changes) {
  * @param {object} record
  * @returns {object}
  */
-function savedOf ({ id, plugin, name, type, tags, nickname, settings }) {
-  return { id, plugin, name, type, tags, nickname, settings };
+function savedOf ({
+  id, plugin, name, type, tags, nickname, settings, paired,
+}) {
+  return { id, plugin, name, type, tags, nickname, settings, paired };
 }
 
 

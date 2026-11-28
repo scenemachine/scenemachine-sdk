@@ -2,7 +2,7 @@
 
 What could go wrong when a room's lights, locks and props take orders over the radio, and what we do about it.
 
-> **An investigation** (milestone 8). What's built today is [level 1](#level-1-accidents). [Level 2](#level-2-a-savvy-guest) is designed here and comes with milestone 9 ([roadmap](../ROADMAP.md)). [Level 3](#level-3-a-determined-expert) is written up so the choices are on record, not planned.
+> **Levels 1 and 2 are built** ([level 2](#level-2-a-savvy-guest) in milestone 9, and [tested on our boards](#tested) with a board playing the attacker). [Level 3](#level-3-a-determined-expert) is written up so the choices are on record, not planned. See the [roadmap](../ROADMAP.md).
 
 Why bother, for an escape room? Because the radio is open. Anyone within range with a $5 ESP32 board hears every broadcast as plain text, and the message format is published ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)), so nobody even has to work it out. Most of the time the only harm is a light that flickers wrong. But a room's maglock takes `locked=0`, and a room's ending runs on `evt=solved`, and those are exactly what a player with a board in their pocket would want to send.
 
@@ -13,14 +13,14 @@ So this page works up through three kinds of trouble, from the likely to the unl
 | Level | Who | What they have | Stopped by |
 |---|---|---|---|
 | 1. Accidents | the room next door, a second page, a wrong click | our own software, used as meant | pairing: a device obeys only its own hub (built) |
-| 2. A savvy guest | a player or rival who wants to cheat a puzzle or pull a prank | an ESP32, our open docs, an evening | signed messages, counters, a room key handed over by a key exchange (milestone 9) |
+| 2. A savvy guest | a player or rival who wants to cheat a puzzle or pull a prank | an ESP32, our open docs, an evening | signed messages, counters, a room key handed over by a key exchange (built) |
 | 3. A determined expert | someone with time, tools and a reason | a radio lab, the patience to take a board apart | encryption, a pairing code, protected flash (written up only) |
 
 Some things no level stops, and the room has to be built for them ([Always](#always-whatever-the-level)).
 
 ## The risks
 
-| Risk | How it's done | Today | Level 2 |
+| Risk | How it's done | Level 1 alone | With level 2 (built) |
 |---|---|---|---|
 | **Driving another room** by accident | two rooms side by side, both broadcasting | stopped: a paired device takes states only from its own hub's MAC | stopped |
 | **Forged states** | a board sets its MAC to the hub's (one call: `esp_wifi_set_mac()`) and sends `seq=...&toName=vault-lock&locked=0` | open: the MAC is only an address, not proof | stopped: the message isn't signed with the room key |
@@ -47,6 +47,10 @@ It also leaves one accident open: **a page whose clock runs ahead.** `seq` comes
 ## Level 2: a savvy guest
 
 The guest has an ESP32, has read these docs, and is in range. They can hear everything, and send anything, from any MAC they like. What they don't have is the room key.
+
+### Unpaired devices
+
+**A device in no room takes plain messages from anyone, signed or not.** It has no key yet, so there's nothing to check against. That's what lets a board fresh from flashing work with the examples straight away, with no setup step. It's also a real trade-off: an unpaired board can be driven by anyone in range. That's fine for a board on a desk, and the reason to pair anything installed in a room. Everything below applies once a device is paired.
 
 ### Signatures
 
@@ -96,13 +100,13 @@ The one way in left is to **pretend to be the hub, during the pairing itself**: 
 
 ### Taking a device
 
-Once messages are signed, any hub being able to take any device would undo the rest: a stranger's hub could simply take a room's lock. So, from milestone 9:
+Once messages are signed, any hub being able to take any device would undo the rest: a stranger's hub could simply take a room's lock. So:
 
 - **Only unpaired devices can be paired.** A device in another room has to leave it first.
 - **A device leaves a room** when its own hub unpairs it (the normal way), when `unpair=1` is typed into its USB port, or by a **power-cycle reset**: switched off and on 5 times, each time on for under 5 seconds. That last one is for a hub that's dead or lost. It needs someone at the device's power, the room's breaker or a strip's supply, but no tools, ladder or laptop, and it can't happen by accident in normal use.
 - So **"Take all", after a hub swap,** becomes: reset the room's devices at the breaker, then add them all.
 
-This replaces milestone 7's "any hub can take a device, with a warning".
+This replaced milestone 7's "any hub can take a device, with a warning". A device that another room took this way can't tell this room so in a way it can believe (its answers are signed with the other room's key), so it stays on this room's list, silent, until removed: `sm.removeDevice()` takes it off even when it doesn't answer.
 
 ### What it costs
 
@@ -117,7 +121,18 @@ Measured on our test boards (esp32 core 3.3.7, ESP-IDF 5.5), signing the longest
 - **Signing is free in practice:** a fifth of a millisecond at most, on every message, where a frame of 1000 pixels takes 3 to 12 ms to work out ([arduino/README.md](../arduino/README.md#open-questions)). The C3 is the same kind of chip as the C6, at the same speed.
 - **The key exchange** takes about a quarter of a second, once per pairing, on each side.
 - **Flash:** about 1.7 KB on a C3 and 1.4 KB on an original ESP32, because Wi-Fi already brings in the mbedTLS library.
-- **The wire:** 13 characters on a state (`&sig=` and the tag), and about 20 on other messages, which carry a `ctr` too. A full eight-band `stripes` state, about 175 of today's 195 characters, would no longer fit with a long filter. But every one of our boards reports **ESP-NOW v2**, whose packets carry up to 1,470 bytes (`ESP_NOW_MAX_DATA_LEN_V2`), so the limit can grow with signing. (A board on ESP-NOW v1 still takes v2 packets up to 250 bytes.)
+- **The wire:** 13 characters on a state (`&sig=` and the tag), and up to 30 on other messages, which carry a `ctr` too. They go on after the message, in the rest of the radio's 250-byte packet, and are taken off before the message is read, so a message's own 195 characters don't change. Every one of our boards also reports **ESP-NOW v2**, whose packets carry up to 1,470 bytes (`ESP_NOW_MAX_DATA_LEN_V2`), if messages ever need to grow. (A board on ESP-NOW v1 still takes v2 packets up to 250 bytes.)
+
+### Tested
+
+On our boards, with a C3 hub, a C3 and a C6 paired, an original ESP32 left unpaired, and an S3 playing the attacker, with a scratch sketch that takes any MAC it likes (the hub's, or a device's), sends any packet, and records what it hears:
+
+- Pairing by key exchange; signed states and events getting through, the signature taken off before the page sees them.
+- From the hub's own MAC: states unsigned, with a made-up signature, and with `seq=999999999999`, all refused; the room's next real state still taken. A forged `unpair` and a forged `pair` ignored.
+- A real event recorded by the attacker and played back: flagged `old`, and still `old` after the hub restarted. A forged event flagged `bad`, an unsigned one `none` (which the SDK drops, from a paired device).
+- An unpaired board still takes plain messages, from anyone.
+- Switched off and on 5 times quickly, a paired board leaves its room; restarted twice, normally, it stays.
+- `unpair` from its hub: its last answer still signed; renaming the room: reaches it, signed.
 
 ## Level 3: a determined expert
 

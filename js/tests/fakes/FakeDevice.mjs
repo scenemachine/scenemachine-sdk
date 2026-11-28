@@ -19,6 +19,9 @@ import { nicknameFor } from '../../internal/names.mjs';
 // The hub's MAC, as the fake hub's devices hear it.
 export const HUB_MAC = '02:00:00:00:00:0A';
 
+// A pretend public key, 43 characters as a real one is.
+const PUBLIC_KEY = 'x'.repeat(43);
+
 export class FakeDevice {
   // What it was told to show: every state message, and blinks.
   states = [];
@@ -113,6 +116,8 @@ export class FakeDevice {
     } else if (said.blink !== undefined) {
       this.blinks++;
     } else if (said.pair === 1) {
+      // Only while in no room, and only with a locked key to unlock.
+      if (this.#pairedTo !== null || said.key === undefined) return;
       this.#pairedTo = from;
       this.#room = said.room ?? null;
       this.#answerWho(from);
@@ -123,11 +128,12 @@ export class FakeDevice {
       this.#room = said.room;
       this.#answerWho(from);
     } else if (said.unpair === 1) {
+      // Its answer is still signed, with the key it's about to forget.
       this.#pairedTo = null;
       this.#room = null;
       this.#settings = { ...this.#defaults };
       this.#kept = { ...this.#defaults };
-      this.#answerWho(from);
+      this.#answerWho(from, 'ok');
     } else if (said.cfg !== undefined) {
       const { cfg, keep, reset, clear, ...changes } = said;
       for (const key of [reset ?? []].flat()) {
@@ -145,30 +151,33 @@ export class FakeDevice {
   }
 
   // Answers who's there: iam, then its settings.
-  #answerWho (asker) {
+  #answerWho (asker, auth) {
     let paired = 'none';
     if (this.#pairedTo !== null) {
       paired = this.#pairedTo === asker ? 'here' : 'other';
     }
-    const iam = { iam: this.nickname, board: 'esp32c3', lib: '0.1.0', paired,
+    const iam = { iam: this.nickname, board: 'esp32c3', lib: '0.2.0', paired,
       type: 'led' };
     if (this.#room) iam.room = this.#room;
-    this.#say(encodeMessage(iam));
-    this.#sendSettings();
+    if (this.#pairedTo === null) iam.pk = PUBLIC_KEY;
+    this.#say(encodeMessage(iam), auth);
+    this.#sendSettings(auth);
   }
 
   // Sends its settings in two parts, as a long list would come.
-  #sendSettings () {
+  #sendSettings (auth) {
     const entries = Object.entries(this.#settings)
       .filter(([, value]) => !(Array.isArray(value) && value.length === 0));
     const half = Math.ceil(entries.length / 2);
     const parts = [entries.slice(0, half), entries.slice(half)];
     parts.forEach((part, i) => this.#say(encodeMessage({
       cfg: i + 1, of: 2, ...Object.fromEntries(part),
-    })));
+    }), auth));
   }
 
-  #say (message) {
-    setTimeout(() => this.#hub.deviceSays(this.#mac, message), 0);
+  // Says something, as the hub would pass it up: signed and checked
+  // (auth 'ok') once it's paired with that hub, unsigned before.
+  #say (message, auth = this.#pairedTo === HUB_MAC ? 'ok' : 'none') {
+    setTimeout(() => this.#hub.deviceSays(this.#mac, message, -60, auth), 0);
   }
 }

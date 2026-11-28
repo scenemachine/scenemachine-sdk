@@ -204,12 +204,20 @@ test('Hub: messages from devices reach the pipe\'s listeners', async assert => {
   const heard = [];
   hub.espnow.on('message', event => heard.push(event));
   hub.handleLine(JSON.stringify({
-    ev: 'espnow', from: '02:00:00:00:00:01', rssi: -71,
+    ev: 'espnow', from: '02:00:00:00:00:01', rssi: -71, auth: 'ok',
     message: 'ack=1043&name=vault-lock',
+  }));
+  hub.handleLine(JSON.stringify({
+    ev: 'espnow', from: '02:00:00:00:00:02', rssi: -60,
+    message: 'rep=1&on=1',
   }));
   assert.deepEqual(heard, [{
     from: '02:00:00:00:00:01', rssi: -71, message: 'ack=1043&name=vault-lock',
-  }]);
+    auth: 'ok',
+  }, {
+    from: '02:00:00:00:00:02', rssi: -60, message: 'rep=1&on=1',
+    auth: 'none',
+  }], 'no auth from an older hub reads as none');
 });
 
 test('Hub: junk and half lines are ignored', async assert => {

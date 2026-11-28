@@ -231,9 +231,9 @@ new SceneMachine({
 | `setConfirmed(filter, values, { timeoutMs })` | `Promise<{ confirmed }>` | As `set`, then waits for every device's "got it". Rejects with `err.missing`. |
 | `discover({ timeoutMs })` | `Promise<object[]>` | Asks who's there, and listens for `timeoutMs` (default 1500). Every device in range answers, in this room or not: `{ id, plugin, nickname, name, type, tags, settings, board, firmware, paired, room }`, where `paired` is `'here'`, `'other'` (with that `room`) or `'none'`. Ones paired here join or update the list; ones another room took leave it. The SDK asks by itself whenever a hub connects. |
 | `identify(deviceOrFound)` | `Promise<void>` | Makes one device blink for 3 seconds, in the room or not. |
-| `addDevice(found, { name, tags, ...settings })` | `Promise<object>` | Pairs a found device with this hub (taking it from another room if it's in one: ask first), stores the name, tags and settings given on it, and adds it to the list. Fires `devices-changed`. Rejects with `err.code = 'no-answer'` if the device doesn't answer, or a `TypeError` for a name another device has. |
+| `addDevice(found, { name, tags, ...settings })` | `Promise<object>` | Pairs a found device in no room with this hub (the hub hands it the room key), stores the name, tags and settings given on it, and adds it to the list. Fires `devices-changed`. Rejects with `err.code`: `paired-elsewhere` (it's in another room, and has to leave it first), `no-key` (its firmware is from before signed messages), `no-answer`; or a `TypeError` for a name another device has. |
 | `updateDevice(name, { name, tags, ...settings }, { keep })` | `Promise<object>` | Renames, retags or changes the settings of a device: a strip's `pixels`, `order`, `power`, `reversed`, `window`, or a sketch's own. They show at once. With `keep` (the default) the device also keeps them, and any changed before without it, through power cuts; `{ keep: false }` is for trying a change out. `tags: []` clears the tags. Fires `devices-changed`. |
-| `removeDevice(name)` | `Promise<void>` | Unpairs it, which puts its settings back to its sketch's, and drops it from the list. Fires `devices-changed`. |
+| `removeDevice(name)` | `Promise<{ unpaired }>` | Unpairs it, which puts its settings back to its sketch's, and drops it from the list. One that doesn't answer is dropped anyway, with `unpaired` false: if it was only switched off, it's still paired, and joins the list again when it's next heard. Fires `devices-changed`. |
 | `checkFirmware()` | `Promise<object[]>` | Who's behind the manifest: `[{ device, current, latest }]`. |
 | `updateFirmware(devices, { onProgress })` | `Promise<object[]>` | Pushes new firmware, one device at a time; resolves with each result. |
 | `on(event, fn)` / `off(event, fn)` | `void` | Listen and stop listening. |
@@ -265,7 +265,7 @@ new SceneMachine({
   data: {},                     // the plugin's own (a Govee bulb's IP, say)
 
   // live (reported, never saved)
-  kind: 'candle', board: 'xiao-c6', firmware: '1.4.0',
+  kind: 'candle', board: 'esp32c6', firmware: '0.2.0',   // the chip, as it says
   online: true, rssi: -71, lastSeen: 1764170000000,
   reported: { drawer: 'open', battery: 40 },   // the device's latest report
 }
@@ -321,9 +321,10 @@ async function scan () {
   if (!sm.connected) await sm.connect();
   const found = await sm.discover();
   // found: [{ id, plugin, nickname, name, type, tags, settings, board,
-  //   firmware, paired: 'here' | 'other' | 'none', room }]
-  // one row per device not here yet: its nickname, a Blink button, an Add button;
-  // on rows where paired is 'other', warn first: "This belongs to choshu-north. Take it?"
+  //   firmware, paired: 'here' | 'other' | 'none', room, pk }]
+  // one row per device not here yet: its nickname, a Blink button, and an Add
+  // button for those in no room; for one in another room, say how it can leave:
+  // "This belongs to choshu-north: unpair it there, or switch it off and on 5 times."
   return found.filter(f => f.paired !== 'here');
 }
 
@@ -343,13 +344,9 @@ async function tryLength (name, pixels) {
     starts: [0, 1, pixels - 1] });   // the first pixel green, the last red
 }
 const saveLength = name => sm.updateDevice(name, {});   // keep what's showing
-
-// A swapped hub: the room's devices still say its room, but another hub's MAC.
-async function takeBack (found) {
-  const ours = found.filter(f => f.paired === 'other' && f.room === sm.hub.room);
-  for (const one of ours) await sm.addDevice(one);   // "Take all 12"
-}
 ```
+
+A device in another room can't be added (`addDevice()` rejects with `err.code = 'paired-elsewhere'`): it has to leave that room first, unpaired by its hub, or switched off and on 5 times quickly. After a hub swap, that's how a room's devices come back: switch them off and on 5 times at the breaker, then add them all ([SECURITY.md](../docs/SECURITY.md#taking-a-device)).
 
 ## Walk-through: a spooky flash
 
@@ -474,6 +471,7 @@ class MyPlugin {
   // Called once when the hub connects: pass device signals up through room:
   // known(id), heard(id, rssi), event(id, name, values), report(id, values),
   // setUp(found) (a device said how it's set, as discover() gives it),
+  // pairedHere(id) (it signs, so listen only to what checked out),
   // error(error, context).
   listen (hub, room) {}
   async identify (hub, deviceOrFound) {}                    // blink
@@ -583,7 +581,7 @@ Simulated Govee bulbs and other brands could follow the same pattern.
 - `apply`: one broadcast message with the filter in it (`toTags=odd`, made by `toMessage()`; see [MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md)), so one packet reaches every match. With `confirm`, one unicast per device with `ack=1`, retried until it answers or time runs out.
 - `pair` / `unpair` / `configure` / `identify`: messages to one device's MAC, resent until it answers with its settings (3 seconds at most), except a blink.
 - `update`: the image in acked ESP-NOW chunks.
-- `listen`: turns `evt=` and `rep=` messages from our devices into events and reports, answers each event with `got=`, and drops duplicates ([MESSAGE_FORMAT.md, "Messages from devices"](../docs/MESSAGE_FORMAT.md#messages-from-devices)).
+- `listen`: turns `evt=` and `rep=` messages from our devices into events and reports, answers each event with `got=`, and drops duplicates ([MESSAGE_FORMAT.md, "Messages from devices"](../docs/MESSAGE_FORMAT.md#messages-from-devices)). From a device paired here, it takes only what the hub says checked out (`auth` `ok`); a forged or replayed message never reaches the page ([HUB.md, "Signing"](../docs/HUB.md#signing)).
 
 ## Files
 

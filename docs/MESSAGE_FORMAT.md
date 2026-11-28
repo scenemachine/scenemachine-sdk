@@ -163,7 +163,7 @@ device → hub:    iam=cheerful-coral-ghost&board=esp32c3&lib=0.1.0&paired=none&
 device → hub:    cfg=1&of=1&name=cheerful-coral-ghost&pixels=3&order=grb&power=0&reversed=0&window=0
 
 hub → device:    blink=1                                (blink, so a person sees which)
-hub → device:    pair=1&room=basement                   (you're in this hub's room now)
+hub → device:    pair=1&key=...&pk=...&room=basement    (you're in this hub's room now)
 device → hub:    iam=...&paired=here&room=basement, then its cfg
 hub → device:    cfg=1&keep=1&name=ceiling&pixels=371&tags=over
 device → hub:    cfg=1&of=1&name=ceiling&tags=over&pixels=371&...
@@ -171,15 +171,30 @@ hub → device:    unpair=1                               (you're in no room now
 ```
 
 - **`who=<n>`** goes to everyone. Every one of our devices in range answers, whichever room it's in, after a random wait of up to a second, so a room full of devices doesn't answer all at once. The hub sends a broadcast 5 times; a device answers each `n` once, and the SDK uses a new one each time it asks.
-- **`iam=<nickname>`** is the answer: the device's nickname, made from its MAC (`cheerful-coral-ghost`, [below](#nicknames)), its chip (`board`), the library's version (`lib`), its `type`, and whose it is: `paired=here` (this hub's), `other` (another hub's, with that hub's `room`), or `none`. Then come its settings.
+- **`iam=<nickname>`** is the answer: the device's nickname, made from its MAC (`cheerful-coral-ghost`, [below](#nicknames)), its chip (`board`), the library's version (`lib`), its `type`, and whose it is: `paired=here` (this hub's), `other` (another hub's, with that hub's `room`), or `none`, with its public key for pairing (`pk`). Then come its settings.
 - **`cfg=<part>&of=<parts>`** carries the device's settings, in as many messages as they need: its `name` and `tags`, and its own, like a strip's `pixels`. A setting with no value (no tags) is left out.
 - **`blink=1`** makes it blink for 3 seconds (`blink=0` stops). Any hub may ask, so a page can show which board is which before claiming one.
-- **`pair=1&room=<room>`** claims it for the sender's room: it keeps that hub's MAC and the room's name in flash, takes states only from that hub from then on, and starts its `seq` fresh. Any hub may send it, even to a device another room has (the page asks first); from milestone 9, only an unpaired device can be paired ([SECURITY.md](SECURITY.md#taking-a-device)).
+- **`pair=1&key=...&pk=...&room=<room>`** claims a device in no room for the sender's room. The page doesn't send it itself: it asks the hub (`hub pair`, [HUB.md](HUB.md#requests)), which does a key exchange with the device. The device's `iam` offers a public key (`pk`, while it's in no room); the hub answers with its own (`pk`), and the room key locked with the secret the two now share (`key`). The device unlocks it, checks the pair message's own signature with it, and keeps the key, the hub's MAC and the room's name in flash. From then on it takes states only from that hub, signed, and starts its `seq` fresh ([SECURITY.md](SECURITY.md#handing-over-the-key)).
 - **`room=<room>`**, alone, tells a paired device its room was renamed, so another room's page names it right. Only its own hub can send it; `sm.setHubIdentity()` sends it to every device paired here when the room's name changes.
 - **`unpair=1`** lets it go: no room, and every setting back to the sketch's default.
 - **`cfg=1` with settings** changes them, at once. `keep=1` also writes them to flash, with any changed before without it, so a page can try a length out and then save it. `reset=<keys>` puts settings back to the sketch's defaults, and `clear=tags` empties the tags, since a message can't carry an empty value. The device answers with all its settings as they now are.
 
-**Whom a device obeys.** A device in no room obeys any hub. Once paired, it obeys only its own hub, for states, settings and unpairing; any hub can still ask `who`, ask it to blink, or pair it. A message typed on its USB port is always obeyed, so a board can be unpaired by hand (`unpair=1` in the Serial Monitor). None of this is signed yet, so it stops accidents, not someone forging a hub's MAC; signed messages, with only unpaired devices able to pair, come with milestone 9 ([SECURITY.md](SECURITY.md)).
+**Whom a device obeys.** A device in no room obeys any hub, signed or not: that's what lets a board fresh from flashing work with the examples. Once paired, it obeys only messages signed with its room's key, from its own hub, and newer than the last ([Signed messages](#signed-messages)), for states, settings, unpairing and renaming; any hub can still ask `who` or ask it to blink. Only a device in no room can be paired: it leaves a room when its hub unpairs it, when `unpair=1` is typed on its USB port, or when it's switched off and on 5 times quickly, each time for under 5 seconds ([SECURITY.md](SECURITY.md#taking-a-device)).
+
+### Signed messages
+
+Once a device is paired, every message between it and its hub is signed ([SECURITY.md](SECURITY.md#level-2-a-savvy-guest)). The signature goes on the end, after the message:
+
+```
+seq=1043&toName=vault-lock&locked=1&sig=01TGnGmd           a state: its seq is its counter
+cfg=1&keep=1&pixels=371&ctr=5122&sig=Hdp89VOM              anything else: a ctr, then the signature
+evt=solved&es=3071&ctr=88&sig=d_Wz80rH                     from a device: the same
+```
+
+- **`sig`** is the first 6 bytes of HMAC-SHA256, worked out with the room key over everything before `&sig=`, written as 8 characters of URL-safe base64 (letters, digits, `-` and `_`).
+- **`ctr`** is the sender's counter: it only goes up, even across restarts, and a receiver drops anything not newer than the last it took. States don't carry one; their `seq` does the job.
+- **Both ride outside the message.** They go in the rest of the radio's 250-byte packet, and are checked and taken off before the message is read, so the message itself, its 195 characters and its rules don't change, and the page never sees them: the hub signs what it sends, and checks what it hears, passing it up with how it went ([HUB.md](HUB.md#messages-from-devices)).
+- **`cfg`, `keep`, `of`, `reset`, `clear`, `ctr` and `sig`** can't be setting names.
 
 **Settings** are kept with the device, not the page. A device's settings are its name, its tags, and whatever its sketch adds (`me.addSetting("threshold", 40)`); a strip adds five ([SceneMachineLeds.h](../arduino/src/SceneMachineLeds.h)):
 

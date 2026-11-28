@@ -64,10 +64,11 @@
 #include <Arduino.h>
 #include "SceneMachineMessage.h"
 #include "SceneMachineNames.h"
+#include "SceneMachineSign.h"
 #include "SceneMachineRadio.h"
 
 // The library's version, in a device's answer to `who`.
-#define SM_LIBRARY_VERSION "0.1.0"
+#define SM_LIBRARY_VERSION "0.2.0"
 
 // The longest name, type, room or list of tags a device stores.
 #define SM_MAX_NAME 32
@@ -240,7 +241,7 @@ class SceneMachineDevice {
     bool toHub;                   // to hub_, or else to everyone
     uint8_t to[6];
     uint8_t len;
-    char data[SM_MAX_MESSAGE];
+    char data[SM_MAX_PACKET];
   };
 
   // An event waiting for the page's got=.
@@ -256,7 +257,12 @@ class SceneMachineDevice {
   void readRadio();
   void readSerial();
   void take(const char *text, size_t len, const uint8_t *from);
-  void takeCommand(const uint8_t *from, bool fromMyHub);
+  void takeCommand(const char *text, const SceneMachineSigned &parts,
+                   const uint8_t *from, bool trusted);
+  void takePairing(const char *text, const SceneMachineSigned &parts,
+                   const uint8_t *from);
+  bool freshFromHub(const SceneMachineSigned &parts, bool keep);
+  uint64_t nextCtr();
   bool meantForMe(const SceneMachineMessage &message) const;
   bool hasTag(const char *tag, size_t len) const;
   Setting *findSetting(const char *key);
@@ -288,6 +294,17 @@ class SceneMachineDevice {
   bool paired_ = false;
   uint8_t pairedHub_[6];
   char room_[SM_MAX_NAME + 1] = "";
+  uint8_t key_[SM_KEY_SIZE] = {};   // the room key, once paired
+  uint64_t lastHubCtr_ = 0;       // the hub's last counter taken
+  uint64_t ctrNext_ = 0;          // this device's own counter
+  uint64_t ctrHigh_ = 0;          // how far it's set aside in flash
+  bool bootsCleared_ = false;
+  bool signingAnyway_ = false;    // signing its last answer, while unpairing
+
+  // The key exchange, while in no room: its public key goes in `iam`.
+  SceneMachineKeyExchange keyExchange_;
+  char pk_[SM_PUBLIC_KEY_CHARS + 1] = "";
+  bool pkReady_ = false;
 
   uint32_t blinkUntil_ = 0;
   uint64_t lastWho_ = 0;

@@ -192,8 +192,10 @@ export class Hub {
     if (said.ev === 'hub') this.#gotReport(withoutId(said));
     if (said.id !== undefined) this.#gotAnswer(said);
     if (said.ev === 'espnow') {
-      const { from, rssi, message: text } = said;
-      for (const fn of this.#listeners) fn({ from, rssi, message: text });
+      const { from, rssi, message: text, auth = 'none' } = said;
+      for (const fn of this.#listeners) {
+        fn({ from, rssi, message: text, auth });
+      }
     }
   }
 

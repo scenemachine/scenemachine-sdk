@@ -11,7 +11,7 @@
  * - A device record describes one device. Some fields describe the device
  *   itself (id, plugin, name, type, tags, nickname, settings, data); others
  *   are live, as the SDK hears from the device (online, rssi, lastSeen,
- *   firmware, reported). A page loads the first kind with loadDevices(),
+ *   board, firmware, reported). A page loads the first kind with loadDevices(),
  *   or the SDK learns them from the devices, by asking who's there.
  * - A filter picks devices: { type: 'strip', tags: ['odd'] } means "strips
  *   tagged odd". Every field given must match, and every tag listed. {} picks
@@ -78,7 +78,7 @@ export class Registry {
     const before = this.#records.get(saved.id);
     const record = newRecord(saved);
     if (before) {
-      for (const field of ['online', 'rssi', 'lastSeen', 'firmware',
+      for (const field of ['online', 'rssi', 'lastSeen', 'board', 'firmware',
         'reported']) {
         record[field] = before[field];
       }
@@ -202,11 +202,13 @@ function newRecord (saved) {
     type: saved.type ?? null,
     tags: [...(saved.tags ?? [])],
     nickname: saved.nickname ?? null,
+    paired: saved.paired === true,  // paired with this hub, so it signs
     settings: structuredClone(saved.settings ?? {}),
     data: structuredClone(saved.data ?? {}),
     online: false,
     rssi: null,
     lastSeen: null,
+    board: null,
     firmware: null,
     reported: {},
   };

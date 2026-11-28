@@ -61,7 +61,8 @@ test('setup: discover asks who\'s there, and hears every device',
     assert.equal(a.type, 'led');
     assert.deepEqual(a.tags, []);
     assert.equal(a.paired, 'none');
-    assert.equal(a.firmware, '0.1.0');
+    assert.equal(a.firmware, '0.2.0');
+    assert.equal(a.pk.length, 43, 'a device in no room offers its key');
     assert.deepEqual(a.settings,
       { pixels: 3, order: 'grb', power: 0, reversed: 0, window: 0 });
     const b = found.find(f => f.id === MAC_B);
@@ -96,13 +97,17 @@ test('setup: addDevice pairs it, names it, keeps it', async assert => {
   const device = await settled(clock, room.addDevice(found,
     { name: 'ceiling', tags: ['over'], pixels: 371, power: 12000 }));
   const toA = hub.sent.filter(s => s.to === MAC_A).map(s => s.message);
-  assert.equal(toA[0], 'pair=1&room=basement');
+  const toHub = hub.sent.filter(s => s.to === 'hub').map(s => s.message);
+  assert.equal(toHub[0], `pair ${MAC_A} ${found.pk} basement`,
+    'the hub pairs it, with the key exchange');
   assert.ok(toA.includes(
     'cfg=1&keep=1&name=ceiling&pixels=371&power=12000&tags=over'), toA);
   assert.ok(a.paired);
   assert.equal(a.kept.pixels, 371, 'the device keeps it');
   assert.equal(device.name, 'ceiling');
   assert.equal(device.nickname, 'proud-bayou-sailor');
+  assert.equal(device.board, 'esp32c3', 'its chip, from what it said');
+  assert.equal(device.firmware, '0.2.0');
   assert.deepEqual(device.tags, ['over']);
   assert.equal(device.settings.pixels, 371);
   assert.equal(room.device('ceiling').id, MAC_A);
@@ -214,27 +219,76 @@ test('setup: removeDevice unpairs it and drops it', async assert => {
   assert.equal(room.devices.length, 0);
 });
 
-test('setup: a device in another room says so, and can be taken',
+test('setup: a device in another room says so, and can\'t be taken',
   async assert => {
-    const { room, clock, a } = setupRoom();
+    const { room, hub, clock, a } = setupRoom();
     a.pairElsewhere('02:00:00:00:00:0B', 'gaming-room');
     const found = (await settled(clock, room.discover()))
       .find(f => f.id === MAC_A);
     assert.equal(found.paired, 'other');
     assert.equal(found.room, 'gaming-room');
-    await settled(clock, room.addDevice(found, { name: 'ceiling' }));
-    assert.equal(room.device('ceiling').id, MAC_A);
+    assert.equal(found.pk, null, 'a paired device offers no key');
+    const sentBefore = hub.sent.length;
+    const error = await assert.rejects(
+      room.addDevice(found, { name: 'ceiling' }), Error);
+    assert.equal(error.code, 'paired-elsewhere');
+    assert.equal(hub.sent.length, sentBefore, 'nothing was sent');
   });
 
-test('setup: a device another room took leaves this one', async assert => {
-  const { room, clock, a } = setupRoom();
-  const found = (await settled(clock, room.discover()))
-    .find(f => f.id === MAC_A);
-  await settled(clock, room.addDevice(found, { name: 'ceiling' }));
-  a.pairElsewhere('02:00:00:00:00:0B', 'gaming-room');
-  await settled(clock, room.discover());
-  assert.equal(room.devices.length, 0);
-});
+test('setup: a device whose firmware has no key can\'t be paired',
+  async assert => {
+    const { room, clock } = setupRoom();
+    const found = (await settled(clock, room.discover()))
+      .find(f => f.id === MAC_A);
+    const error = await assert.rejects(room.addDevice({ ...found, pk: null }),
+      Error);
+    assert.equal(error.code, 'no-key');
+  });
+
+test('setup: a paired device is heard only when its message checked out',
+  async assert => {
+    const { room, hub, clock } = setupRoom();
+    const found = (await settled(clock, room.discover()))
+      .find(f => f.id === MAC_A);
+    await settled(clock, room.addDevice(found, { name: 'ceiling' }));
+    const events = [];
+    room.on('device-event', e => events.push(e.event));
+    hub.deviceSays(MAC_A, 'evt=solved&es=1', -60, 'none');
+    hub.deviceSays(MAC_A, 'evt=solved&es=2', -60, 'bad');
+    hub.deviceSays(MAC_A, 'evt=solved&es=3', -60, 'old');
+    hub.deviceSays(MAC_A, 'evt=solved&es=4', -60, 'ok');
+    await clock.advance(10);
+    assert.deepEqual(events, ['solved'], 'only the one that checked out');
+  });
+
+test('setup: a device in no room is heard unsigned, never bad',
+  async assert => {
+    const { room, hub, clock } = setupRoom();
+    room.loadDevices([{ id: MAC_B, plugin: 'scenemachine', name: 'desk',
+      type: 'led' }]);
+    const events = [];
+    room.on('device-event', e => events.push(e.values.es ?? e.event));
+    hub.deviceSays(MAC_B, 'evt=solved&es=1', -60, 'none');
+    hub.deviceSays(MAC_B, 'evt=forged&es=2', -60, 'bad');
+    await clock.advance(10);
+    assert.deepEqual(events, ['solved']);
+  });
+
+test('setup: a device another room took stays until it\'s removed',
+  async assert => {
+    const { room, clock, a } = setupRoom();
+    const found = (await settled(clock, room.discover()))
+      .find(f => f.id === MAC_A);
+    await settled(clock, room.addDevice(found, { name: 'ceiling' }));
+    // Reset at its power and paired by another room: what it says now is
+    // signed with that room's key, so this room can't believe it.
+    a.pairElsewhere('02:00:00:00:00:0B', 'gaming-room');
+    await settled(clock, room.discover());
+    assert.equal(room.devices.length, 1, 'unchecked, so not believed');
+    const result = await settled(clock, room.removeDevice('ceiling'));
+    assert.deepEqual(result, { unpaired: false });
+    assert.equal(room.devices.length, 0);
+  });
 
 test('setup: a device that never answers fails with no-answer',
   async assert => {

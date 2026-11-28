@@ -55,6 +55,7 @@ arduino/
     SceneMachineDevice.*   a device: states, filters, acks, reports, events,
                            pairing and settings
     SceneMachineNames.*    every board's nickname, made from its MAC
+    SceneMachineSign.*     signatures, counters and the key exchange
     SceneMachineMath.*     FastLED's 8-bit math: waves, noise, blends
     SceneMachineEffects.*  the list of effects, and the layers that fade between them
     effects/               one file for each effect, and the tools they share
@@ -190,7 +191,9 @@ Each effect is a file in `src/effects/`, listed in `SceneMachineEffects.cpp`, wi
 
 ### Pairing and settings
 
-A board needs no button and no rebuild to join a room. Fresh from flashing, it goes by its nickname, three words made from its MAC (`cheerful-coral-ghost`), and obeys any hub. A room setup page ([`examples/04-room-setup/`](../examples/04-room-setup/)) finds it, makes it blink, claims it for the hub's room, and sets its name, tags and settings. The board keeps them all in flash, and obeys only that hub from then on. The library does all of it inside `newState()`; the messages are in [MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md#setting-devices-up).
+A board needs no button and no rebuild to join a room. Fresh from flashing, it goes by its nickname, three words made from its MAC (`cheerful-coral-ghost`), and obeys any hub. A room setup page ([`examples/04-room-setup/`](../examples/04-room-setup/)) finds it, makes it blink, claims it for the hub's room, and sets its name, tags and settings. The board keeps them all in flash, with the room key the hub hands it by a key exchange, and from then on obeys only messages from that hub signed with that key ([SECURITY.md](../docs/SECURITY.md#level-2-a-savvy-guest)); it signs what it sends, too. The library does all of it inside `newState()`; the messages are in [MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md#setting-devices-up).
+
+**Leaving a room.** Only a board in no room can be paired. A paired board leaves its room when its hub unpairs it, when `unpair=1` is typed in its Serial Monitor, or when it's switched off and on 5 times quickly, each time for under 5 seconds: the way out when its hub is dead or lost, which needs someone at its power but no tools.
 
 | Call | What it does |
 |---|---|
@@ -200,7 +203,7 @@ A board needs no button and no rebuild to join a room. Fresh from flashing, it g
 | `me.blinking()` | Whether the page asked it to blink, for 3 seconds. `SceneMachineLeds` flashes by itself; another device can light or buzz something while it's true. |
 | `me.paired()`, `me.name()`, `me.nickname()` | Whether it's in a room, the name it goes by now, and its nickname. |
 
-**The sketch's values are defaults.** What the sketch sets is where a board starts. Once the page sets a value, it's kept in flash and wins, through power cuts and reflashes; a newer sketch's default still reaches any setting the page never changed. Unpairing puts every setting back to the sketch's. A board can be unpaired by hand, too: type `unpair=1` in the Serial Monitor.
+**The sketch's values are defaults.** What the sketch sets is where a board starts. Once the page sets a value, it's kept in flash and wins, through power cuts and reflashes; a newer sketch's default still reaches any setting the page never changed. Unpairing puts every setting back to the sketch's.
 
 ### Building the hub
 

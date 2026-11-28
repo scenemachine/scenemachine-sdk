@@ -24,6 +24,10 @@
  *   let one go, and change its settings (docs/MESSAGE_FORMAT.md, "Setting
  *   devices up"). Devices keep their own name, tags and settings, so
  *   asking who's there is how the SDK learns a room's devices.
+ * - Signing (docs/SECURITY.md): the hub signs what it sends, and checks
+ *   what it hears, saying how it went in `auth`. A device paired with this
+ *   room is listened to only when its message checked out (`ok`); a device
+ *   in no room signs nothing (`none`), and is listened to as before.
  *
  * Messages are built and read by js/internal/message.mjs
  * (docs/MESSAGE_FORMAT.md).
@@ -102,12 +106,17 @@ export class SceneMachinePlugin {
    * @param {function(Error, string): void} room.error
    */
   listen (hub, room) {
-    hub.espnow.on('message', ({ from, rssi, message }) => {
+    hub.espnow.on('message', ({ from, rssi, message, auth = 'none' }) => {
+      const pairedHere = room.pairedHere?.(from) ?? false;
       if (isSetupAnswer(message)) {
+        // Who a device in another room says it is can't check out with
+        // our key, and needn't: it changes nothing here.
+        if (pairedHere && auth !== 'ok') return;
         this.#gotSetup(from, message, room);
         return;
       }
       if (!room.known(from)) return;
+      if (auth !== 'ok' && (pairedHere || auth !== 'none')) return;
       let heard;
       try {
         heard = fromMessage(message);
@@ -174,8 +183,16 @@ export class SceneMachinePlugin {
    * @returns {Promise<object>} the device as it now says it is
    */
   async pair (hub, found, { room, clock }) {
-    const message = encodeMessage(room ? { pair: 1, room } : { pair: 1 });
-    return this.#setup(hub, clock, found.id, [message], 'here');
+    if (!found.pk) {
+      const error = new Error(`${found.name} has no key to pair with: its ` +
+        'firmware is from before signed messages');
+      error.code = 'no-key';
+      throw error;
+    }
+    let request = `pair ${found.id} ${found.pk}`;
+    if (room) request += ` ${room}`;
+    return this.#setup(hub, clock, found.id, [() => hub.command(request)],
+      'here');
   }
 
   /**
@@ -231,7 +248,8 @@ export class SceneMachinePlugin {
   }
 
   /**
-   * Sends setup messages to one device, in turn, and the last again until
+   * Sends setup messages (strings, or functions that send something
+   * themselves) to one device, in turn, and the last again until
    * the device answers it with its settings, or time runs out. With paired,
    * the settings count only after an `iam` saying it's paired so: pairing
    * is answered with both, and settings still on their way from before
@@ -260,7 +278,8 @@ export class SceneMachinePlugin {
       for (const [i, message] of messages.entries()) {
         const last = i === messages.length - 1;
         while (clock.now() < deadline) {
-          await hub.espnow.send(mac, message);
+          if (typeof message === 'function') await message();
+          else await hub.espnow.send(mac, message);
           if (!last) break;
           const wait = Math.min(SETUP_RESEND_MS, deadline - clock.now());
           const timeout = clock.sleep(wait).then(() => false);
@@ -316,7 +335,7 @@ export class SceneMachinePlugin {
   #found (mac) {
     const known = this.#heard.get(mac);
     if (!known?.iam || !known.settings) return null;
-    const { iam, board, lib, paired, room, type } = known.iam;
+    const { iam, board, lib, paired, room, type, pk } = known.iam;
     const { name, tags, ...settings } = known.settings;
     return {
       id: mac,
@@ -330,6 +349,7 @@ export class SceneMachinePlugin {
       firmware: lib === undefined ? null : String(lib),
       paired: paired ?? 'none',
       room: room === undefined ? null : String(room),
+      pk: pk === undefined ? null : String(pk),
     };
   }
 
@@ -454,7 +474,7 @@ function settingsMessages (changes, { keep, reset, clear }) {
   const messages = [];
   let current = {};
   for (const [key, value] of Object.entries(changes)) {
-    if (['cfg', 'keep', 'of', 'reset', 'clear'].includes(key)) {
+    if (['cfg', 'keep', 'of', 'reset', 'clear', 'ctr', 'sig'].includes(key)) {
       throw new TypeError(`"${key}" can't be a setting`);
     }
     const next = { ...current, [key]: value };

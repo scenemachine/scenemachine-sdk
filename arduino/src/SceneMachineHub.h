@@ -46,13 +46,14 @@
 
 #include <Arduino.h>
 #include "SceneMachineRadio.h"
+#include "SceneMachineSign.h"
 
 // The hub firmware's version, in its report.
-#define SM_HUB_FIRMWARE "0.1.0"
+#define SM_HUB_FIRMWARE "0.2.0"
 
 // The USB protocol's version, in its report. It changes only when an
 // older SDK couldn't talk to this hub.
-#define SM_HUB_PROTOCOL 1
+#define SM_HUB_PROTOCOL 2
 
 // How many requests the hub holds at a time.
 #define SM_HUB_QUEUE 8
@@ -63,6 +64,9 @@
 
 // The longest request line: an espnow request with a full packet.
 #define SM_HUB_MAX_REQUEST 300
+
+// How many devices' last counters the hub keeps in memory.
+#define SM_HUB_HEARD 32
 
 // The radio channel, until setup picks one (ROADMAP.md, milestone 10).
 #define SM_HUB_CHANNEL 1
@@ -102,6 +106,13 @@ class SceneMachineHub {
   void readUsb();
   void handleRequest(char *line, size_t len, bool tooLong);
   void handleEspnow(const char *id, const char *rest, size_t len);
+  void handlePair(const char *id, const char *rest, size_t len);
+  void enqueue(const char *id, bool broadcast, const uint8_t to[6],
+               const char *message, size_t len);
+  bool freshFrom(const uint8_t mac[6], const SceneMachineSigned &parts,
+                 bool keep);
+  static void flashName(const uint8_t mac[6], char out[14]);
+  uint64_t nextCtr();
   void pump();
   void finishJob(Job &job, bool ok);
   void passOnHeard();
@@ -114,6 +125,19 @@ class SceneMachineHub {
   SceneMachineRadio radio_;
   bool radioOk_ = false;
   char room_[33] = "";            // the room it belongs to, or ""
+
+  // Signing (docs/SECURITY.md): the room key, the hub's own counter, and
+  // the last counter heard from each device.
+  struct Heard {
+    bool used;
+    uint8_t mac[6];
+    uint64_t ctr;
+    uint32_t at;                  // millis() when last heard
+  };
+  uint8_t key_[SM_KEY_SIZE];
+  uint64_t ctrNext_ = 0;
+  uint64_t ctrHigh_ = 0;
+  Heard heard_[SM_HUB_HEARD] = {};
   Job jobs_[SM_HUB_QUEUE];
   uint32_t nextOrder_ = 0;
   int sendingJob_ = -1;           // which job the radio has, or -1

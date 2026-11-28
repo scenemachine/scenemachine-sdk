@@ -43,8 +43,29 @@ export class FakeHub {
    * @param {string} message
    * @param {number} [rssi]
    */
-  deviceSays (from, message, rssi = -60) {
-    for (const fn of this.#listeners) fn({ from, rssi, message });
+  deviceSays (from, message, rssi = -60, auth = 'none') {
+    for (const fn of this.#listeners) fn({ from, rssi, message, auth });
+  }
+
+  /**
+   * One of the hub's own requests (Hub.command()), recorded in sent with
+   * to 'hub'. `pair <MAC> <pk> [room]` is passed to onSend as the pair
+   * message the real hub would send the device, with a pretend locked key.
+   *
+   * @param {string} text
+   * @returns {Promise<object>}
+   */
+  async command (text) {
+    if (this.failing) throw new Error('The fake hub is set to fail');
+    this.sent.push({ to: 'hub', message: text });
+    const pair = /^pair (\S+) (\S+)(?: (\S+))?$/.exec(text);
+    if (pair) {
+      const [, mac, , room] = pair;
+      let message = 'pair=1&key=locked&pk=hubkey';
+      if (room) message += `&room=${room}`;
+      this.#onSend?.({ to: mac, message });
+    }
+    return { ev: 'sent', ok: true };
   }
 
   /**

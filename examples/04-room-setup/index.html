@@ -98,8 +98,12 @@
       <code>sm.addDevice(found, { name, tags, pixels })</code> claims it,
       and <code>sm.updateDevice(name, changes, { keep })</code> changes its
       settings: shown at once, and kept in the board's flash with
-      <code>keep</code>. A claimed board takes orders only from this hub,
-      so the room next door can't drive it by mistake.</p>
+      <code>keep</code>. A claimed board takes orders only from this hub:
+      the hub signs every message with a key only it and its boards have,
+      so the room next door can't drive it, by mistake or on purpose
+      (<code>docs/SECURITY.md</code>). A board in another room can't be
+      claimed here until it leaves that room: unpaired there, or switched
+      off and on 5 times, quickly.</p>
   </section>
 
   <section class="card">
@@ -125,7 +129,6 @@
   <section class="card">
     <h2>Find devices</h2>
     <button id="scan" class="primary" disabled>Find devices</button>
-    <button id="take-all" hidden></button>
     <div id="found"></div>
   </section>
 
@@ -246,13 +249,21 @@ function showMine () {
 }
 
 
-// One line about a device: its nickname, tags and length.
+// A chip's name as it's printed on the box: esp32c3 is the ESP32-C3.
+function chipName (board) {
+  if (!board) return 'unknown chip';
+  return board.toUpperCase().replace(/^ESP32(?=[A-Z])/, 'ESP32-');
+}
+
+
+// One line about a device: its nickname, type, chip, tags and length.
 function describe (device) {
   const parts = [];
   if (device.nickname && device.nickname !== device.name) {
     parts.push(device.nickname);
   }
   if (device.type) parts.push(device.type);
+  if (device.board) parts.push(chipName(device.board));
   if (device.tags.length > 0) parts.push(`tags ${device.tags.join(', ')}`);
   if (device.settings.pixels !== undefined) {
     parts.push(`${device.settings.pixels} pixels`);
@@ -311,48 +322,29 @@ function showFound () {
   $('found').replaceChildren();
   const others = found.filter(f => f.paired !== 'here');
   for (const one of others) {
-    let status;
+    let status = 'in no room yet';
     if (one.paired === 'other') {
       let room = one.room;
       if (!room) room = 'no name';
-      status = `in another room (${room})`;
-    } else {
-      status = 'in no room yet';
+      status = `in another room (${room}): to add it here, unpair it ` +
+        'there, or switch it off and on 5 times, quickly';
     }
     const row = makeRow(one.name, `${one.nickname} · ${one.type} · ` +
-      `${one.board} · ${status}`);
+      `${chipName(one.board)} · ${status}`);
     if (one.paired === 'other') {
       row.querySelector('.what').classList.add('warn');
     }
     addButton(row, 'Blink', () => sm.identify(one));
-    let label = 'Add';
-    if (one.paired === 'other') label = 'Take it';
-    addButton(row, label, async button => {
-      if (one.paired === 'other' && !button.dataset.sure) {
-        button.dataset.sure = '1';
-        button.textContent = `Yes, take it from ${one.room}`;
-        return;
-      }
-      await sm.addDevice(one);
-      found = found.filter(f => f.id !== one.id);
-      showFound();
-      say(`${one.name} is in this room now.`);
-    }, true);
+    if (one.paired !== 'other') {
+      addButton(row, 'Add', async () => {
+        await sm.addDevice(one);
+        found = found.filter(f => f.id !== one.id);
+        showFound();
+        say(`${one.name} is in this room now.`);
+      }, true);
+    }
     $('found').append(row);
   }
-
-  // A hub swapped for a new one: its old devices say this room's name.
-  const room = sm.hub?.room;
-  const orphans = others.filter(f => f.paired === 'other' && room &&
-    f.room === room);
-  $('take-all').hidden = orphans.length < 2;
-  $('take-all').textContent = `Take all ${orphans.length} from ${room}`;
-  $('take-all').onclick = async () => {
-    for (const one of orphans) await sm.addDevice(one);
-    found = found.filter(f => !orphans.includes(f));
-    showFound();
-    say(`${orphans.length} devices are in this room now.`);
-  };
 }
 
 
@@ -496,8 +488,13 @@ $('cancel').onclick = async () => {
 
 $('remove').onclick = async () => {
   try {
-    await sm.removeDevice(editing.name);
-    say(`${editing.name} is in no room now.`);
+    const { unpaired } = await sm.removeDevice(editing.name);
+    if (unpaired) {
+      say(`${editing.name} is in no room now.`);
+    } else {
+      say(`${editing.name} didn't answer, so it's off the list, but may ` +
+        'still be paired: it comes back if it was only switched off.');
+    }
   } catch (error) {
     say(error.message);
   }

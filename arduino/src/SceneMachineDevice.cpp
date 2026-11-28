@@ -6,6 +6,7 @@
 #include "SceneMachineDevice.h"
 
 #include <Preferences.h>
+#include <esp_random.h>
 
 #include "SceneMachineHub.h"
 #include "SceneMachineUsb.h"
@@ -17,6 +18,15 @@
 
 // Where a device keeps its pairing and settings, in flash.
 #define SM_FLASH_NAMESPACE "sm-device"
+
+// How many numbers of its own counter a device sets aside in flash at a
+// time, so it needn't write for every message.
+#define SM_CTR_AHEAD 256
+
+// Switched on this many times, each for less than SM_RESET_WINDOW_MS: a
+// device forgets its room.
+#define SM_RESET_BOOTS 5
+#define SM_RESET_WINDOW_MS 5000
 
 // Keys a sketch can't report: the format's own bookkeeping.
 static const char *const RESERVED[] = {
@@ -85,8 +95,9 @@ static void copyText(char *out, const char *text, size_t len) {
 
 
 // Keys a setting can't have: the setting messages' own.
-static const char *const SETTING_RESERVED[] = {"cfg", "keep", "of", "reset",
-                                               "clear"};
+static const char *const SETTING_RESERVED[] = {
+    "cfg", "keep", "of", "reset", "clear", "ctr", "sig",
+};
 
 
 bool SceneMachineDevice::setName(const char *name) {
@@ -241,21 +252,63 @@ void SceneMachineDevice::keepSettings() {
 
 /**
  * Unpairs, and puts every setting back to the sketch's default, in flash
- * too.
+ * too. Its own counter stays, so it never counts from lower again, and
+ * it makes a new key pair, ready to be paired.
  */
 void SceneMachineDevice::forget() {
   paired_ = false;
   room_[0] = 0;
   kept_[0] = 0;
   anySeq_ = false;
+  lastHubCtr_ = 0;
+  memset(key_, 0, sizeof(key_));
   for (uint8_t i = 0; i < settingCount_; i++) {
     Setting &s = settings_[i];
     changeSetting(s, s.fallback, strlen(s.fallback));
   }
   Preferences flash;
   flash.begin(SM_FLASH_NAMESPACE, false);
-  flash.clear();
+  for (const char *key : {"hub", "room", "cfg", "key", "hctr"}) {
+    flash.remove(key);
+  }
   flash.end();
+  pkReady_ = keyExchange_.start(pk_);
+}
+
+
+/**
+ * The next number for a message this device signs. It's kept in flash
+ * ahead of time, SM_CTR_AHEAD at a go, so a restart carries on above any
+ * number already sent, without a write for every message.
+ */
+uint64_t SceneMachineDevice::nextCtr() {
+  if (ctrNext_ >= ctrHigh_) {
+    ctrHigh_ = ctrNext_ + SM_CTR_AHEAD;
+    Preferences flash;
+    flash.begin(SM_FLASH_NAMESPACE, false);
+    flash.putULong64("ctrhi", ctrHigh_);
+    flash.end();
+  }
+  return ctrNext_++;
+}
+
+
+/**
+ * Whether a message from the hub is newer than the last one taken, by its
+ * counter, and if so, takes note of it: in flash too with keep, for
+ * messages a recording could do harm with after a restart.
+ */
+bool SceneMachineDevice::freshFromHub(const SceneMachineSigned &parts,
+                                      bool keep) {
+  if (!parts.hasCtr || parts.ctr <= lastHubCtr_) return false;
+  lastHubCtr_ = parts.ctr;
+  if (keep) {
+    Preferences flash;
+    flash.begin(SM_FLASH_NAMESPACE, false);
+    flash.putULong64("hctr", lastHubCtr_);
+    flash.end();
+  }
+  return true;
 }
 
 
@@ -274,14 +327,32 @@ bool SceneMachineDevice::begin() {
     strcpy(settings_[0].value, nickname_);
   }
 
-  // What the page kept here: pairing, and settings.
+  // What the page kept here: pairing, and settings. A pairing with no
+  // room key is from before signed messages, and doesn't count.
   Preferences flash;
-  flash.begin(SM_FLASH_NAMESPACE, true);
-  paired_ = flash.getBytes("hub", pairedHub_, 6) == 6;
+  flash.begin(SM_FLASH_NAMESPACE, false);
+  bool hasHub = flash.getBytes("hub", pairedHub_, 6) == 6;
+  paired_ = hasHub && flash.getBytes("key", key_, SM_KEY_SIZE) == SM_KEY_SIZE;
+  lastHubCtr_ = flash.getULong64("hctr", 0);
   flash.getString("room", room_, sizeof(room_));
   flash.getString("cfg", kept_, sizeof(kept_));
+  ctrNext_ = flash.getULong64("ctrhi", 0);
+  ctrHigh_ = ctrNext_;
+
+  // Switched on and off quickly 5 times: forget the room (a hub that's
+  // gone can't unpair it). The count is cleared once it has run a while.
+  uint8_t boots = flash.getUChar("boots", 0) + 1;
+  flash.putUChar("boots", boots);
   flash.end();
   for (uint8_t i = 0; i < settingCount_; i++) useKept(settings_[i]);
+  if (boots >= SM_RESET_BOOTS) {
+    Serial.println("# Switched on and off 5 times: forgetting the room");
+    forget();
+  } else if (hasHub && !paired_) {
+    forget();
+  } else if (!paired_) {
+    pkReady_ = keyExchange_.start(pk_);
+  }
   if (paired_) {
     memcpy(hub_, pairedHub_, 6);
     hubKnown_ = true;
@@ -311,6 +382,13 @@ bool SceneMachineDevice::newState() {
  */
 void SceneMachineDevice::work() {
   sceneMachineNudgeUsb();
+  if (!bootsCleared_ && millis() > SM_RESET_WINDOW_MS) {
+    bootsCleared_ = true;
+    Preferences flash;
+    flash.begin(SM_FLASH_NAMESPACE, false);
+    flash.putUChar("boots", 0);
+    flash.end();
+  }
   readRadio();
   readSerial();
   if (whoDue_ && (int32_t)(millis() - whoAt_) >= 0) {
@@ -356,18 +434,25 @@ void SceneMachineDevice::readSerial() {
  * (from is nullptr). Anything that isn't a valid message, or isn't for this
  * device, is quietly ignored: `hub status`, other devices' messages, typos.
  *
- * Once paired, only the paired hub, or someone at the Serial port, is
- * obeyed. Any hub may still ask `who`, ask for a blink, or pair it: that's
- * how a room's setup page finds devices, and takes one from another room.
+ * Once paired, it obeys only messages signed with its room's key, from its
+ * hub, and newer than the last (docs/SECURITY.md), or typed at its Serial
+ * port. Any hub may still ask `who` or ask for a blink: that's how a room's
+ * setup page finds devices.
  */
 void SceneMachineDevice::take(const char *text, size_t len,
                               const uint8_t *from) {
-  if (!heard_.read(text, len)) return;
-  bool fromMyHub = !from || !paired_ || memcmp(from, pairedHub_, 6) == 0;
+  SceneMachineSigned parts;
+  sceneMachineSplitSigned(text, len, parts);
+  if (!heard_.read(text, parts.bodyLen)) return;
+  bool trusted = !from || !paired_ ||
+                 (memcmp(from, pairedHub_, 6) == 0 &&
+                  sceneMachineVerify(key_, text, parts));
+  bool counted = from && paired_;   // must be newer than the last
 
   // The page has an event: stop resending it.
   uint64_t got;
   if (heard_["got"].toCounter(got)) {
+    if (!trusted || (counted && !freshFromHub(parts, false))) return;
     for (Waiting &event : events_) {
       if (event.used && event.es == got) event.used = false;
     }
@@ -377,10 +462,10 @@ void SceneMachineDevice::take(const char *text, size_t len,
   // Everything without a seq is a command: who, blink, pair, unpair, cfg.
   uint64_t seq;
   if (!heard_["seq"].toCounter(seq)) {
-    takeCommand(from, fromMyHub);
+    takeCommand(text, parts, from, trusted);
     return;
   }
-  if (!fromMyHub) return;
+  if (!trusted) return;
   if (from) {
     memcpy(hub_, from, 6);
     hubKnown_ = true;
@@ -401,7 +486,7 @@ void SceneMachineDevice::take(const char *text, size_t len,
   anySeq_ = true;
   state_ = heard_;
   fresh_ = true;
-  Serial.printf("# New state: %.*s\n", (int)len, text);
+  Serial.printf("# New state: %.*s\n", (int)parts.bodyLen, text);
 }
 
 
@@ -411,7 +496,9 @@ void SceneMachineDevice::take(const char *text, size_t len,
  * - `who=<n>`: answer, after a random moment, with `iam` and the settings.
  *   A broadcast comes 5 times; each n is answered once.
  * - `blink=1` (or 0 to stop): blink for SM_BLINK_MS.
- * - `pair=1&room=<room>`: belong to the sender's room from now on.
+ * - `pair=1&room=<room>&pk=...&key=...`: belong to the sender's room from
+ *   now on. Only while in no room. pk is the hub's public key for the key
+ *   exchange, and key the room key, locked with the secret it gives.
  * - `unpair=1`: belong to no room, with every setting back to its default.
  * - `room=<room>` alone: the room was renamed; keep the new name. Only
  *   from its own hub, and only once paired.
@@ -420,7 +507,9 @@ void SceneMachineDevice::take(const char *text, size_t len,
  *   tags (a message can't carry an empty value). Answers with the
  *   settings as they are now.
  */
-void SceneMachineDevice::takeCommand(const uint8_t *from, bool fromMyHub) {
+void SceneMachineDevice::takeCommand(const char *text,
+                                     const SceneMachineSigned &parts,
+                                     const uint8_t *from, bool trusted) {
   uint64_t n;
   if (heard_["who"].toCounter(n)) {
     if (anyWho_ && n == lastWho_) return;
@@ -439,29 +528,13 @@ void SceneMachineDevice::takeCommand(const uint8_t *from, bool fromMyHub) {
     return;
   }
 
-  if (heard_["pair"].is("1") && from) {
-    SceneMachineValue room = heard_["room"];
-    if (room.exists() && (room.length() > SM_MAX_NAME ||
-                          !sceneMachineIsWord(room.text(), room.length()))) {
-      return;
-    }
-    copyText(room_, room.text(), room.length());
-    memcpy(pairedHub_, from, 6);
-    memcpy(hub_, from, 6);
-    hubKnown_ = true;
-    paired_ = true;
-    anySeq_ = false;              // this hub's numbers start fresh
-    Preferences flash;
-    flash.begin(SM_FLASH_NAMESPACE, false);
-    flash.putBytes("hub", pairedHub_, 6);
-    flash.putString("room", room_);
-    flash.end();
-    Serial.printf("# Paired, with room \"%s\"\n", room_);
-    answerWho(from);
+  if (heard_["pair"].is("1")) {
+    if (!paired_ && from) takePairing(text, parts, from);
     return;
   }
 
-  if (!fromMyHub) return;
+  if (!trusted) return;
+  if (from && paired_ && !freshFromHub(parts, true)) return;
 
   SceneMachineValue room = heard_["room"];
   if (room.exists() && paired_ && heard_.keys() == 1) {
@@ -480,9 +553,14 @@ void SceneMachineDevice::takeCommand(const uint8_t *from, bool fromMyHub) {
   }
 
   if (heard_["unpair"].is("1")) {
+    // The answer says it's in no room, but is still signed with the room
+    // key, so the hub can tell it's real; then the key is forgotten.
+    paired_ = false;
+    signingAnyway_ = true;
+    answerWho(from);
+    signingAnyway_ = false;
     forget();
     Serial.println("# Unpaired");
-    answerWho(from);
     return;
   }
 
@@ -515,6 +593,54 @@ void SceneMachineDevice::takeCommand(const uint8_t *from, bool fromMyHub) {
 
 
 /**
+ * Joins the room of the hub that sent a pair message: works out the key
+ * that locks the room key from the hub's public key, unlocks it, and
+ * keeps it only if the pair message's own signature is right with it,
+ * which proves it arrived whole.
+ */
+void SceneMachineDevice::takePairing(const char *text,
+                                     const SceneMachineSigned &parts,
+                                     const uint8_t *from) {
+  SceneMachineValue room = heard_["room"];
+  SceneMachineValue pk = heard_["pk"];
+  SceneMachineValue locked = heard_["key"];
+  if ((room.exists() && (room.length() > SM_MAX_NAME ||
+                         !sceneMachineIsWord(room.text(), room.length()))) ||
+      !pkReady_ || !parts.hasCtr) {
+    return;
+  }
+  uint8_t lock[SM_KEY_SIZE];
+  uint8_t key[SM_KEY_SIZE];
+  if (!keyExchange_.lockKey(pk.text(), pk.length(), lock) ||
+      !sceneMachineUnbase64(locked.text(), locked.length(), key,
+                            SM_KEY_SIZE)) {
+    return;
+  }
+  for (size_t i = 0; i < SM_KEY_SIZE; i++) key[i] ^= lock[i];
+  if (!sceneMachineVerify(key, text, parts)) return;
+
+  memcpy(key_, key, SM_KEY_SIZE);
+  copyText(room_, room.text(), room.length());
+  memcpy(pairedHub_, from, 6);
+  memcpy(hub_, from, 6);
+  hubKnown_ = true;
+  paired_ = true;
+  pkReady_ = false;
+  anySeq_ = false;                // this hub's numbers start fresh
+  lastHubCtr_ = parts.ctr;
+  Preferences flash;
+  flash.begin(SM_FLASH_NAMESPACE, false);
+  flash.putBytes("hub", pairedHub_, 6);
+  flash.putBytes("key", key_, SM_KEY_SIZE);
+  flash.putULong64("hctr", lastHubCtr_);
+  flash.putString("room", room_);
+  flash.end();
+  Serial.printf("# Paired, with room \"%s\"\n", room_);
+  answerWho(from);
+}
+
+
+/**
  * Says who this is, then its settings: `iam=<nickname>&board=...`.
  * `paired` is `here` if it's paired with the hub asking, `other` if with
  * another, or `none`.
@@ -532,6 +658,9 @@ void SceneMachineDevice::answerWho(const uint8_t *to) {
                               room_);
   if (type_[0]) n += snprintf(message + n, sizeof(message) - n, "&type=%s",
                               type_);
+  if (!paired_ && pkReady_) {
+    n += snprintf(message + n, sizeof(message) - n, "&pk=%s", pk_);
+  }
   sendMessage(message, n, to, to != nullptr);
   sendSettings(to);
 }
@@ -767,11 +896,19 @@ void SceneMachineDevice::sendEventLine(Waiting &event) {
  * packet waits in the queue, and work() hands it to the radio when the one
  * before has gone.
  */
-void SceneMachineDevice::sendMessage(const char *message, size_t len,
+void SceneMachineDevice::sendMessage(const char *text, size_t len,
                                      const uint8_t *to, bool viaRadio) {
+  if (len > SM_MAX_MESSAGE) return;
+  // Once paired, signed, with a counter: the hub checks both.
+  char message[SM_MAX_PACKET + 1];
+  memcpy(message, text, len);
+  if (paired_ || signingAnyway_) {
+    len = sceneMachineSign(key_, message, len, sizeof(message), true,
+                           nextCtr());
+  }
   Serial.write((const uint8_t *)message, len);
   Serial.write('\n');
-  if (!viaRadio || !radioOk_ || len > SM_MAX_MESSAGE) return;
+  if (!viaRadio || !radioOk_) return;
 
   if (queued_ == SM_SEND_QUEUE) {          // full: drop the oldest
     queueStart_ = (queueStart_ + 1) % SM_SEND_QUEUE;

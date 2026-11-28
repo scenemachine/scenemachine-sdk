@@ -15,6 +15,7 @@
 #include "SceneMachineHub.h"
 
 #include <Preferences.h>
+#include <esp_random.h>
 #include <esp_timer.h>
 
 #include "SceneMachineUsb.h"
@@ -31,8 +32,11 @@
 // How long USB has to be gone to count as unplugged.
 #define SM_UNPLUGGED_MS 200
 
-// Where the hub keeps its room, in flash.
+// Where the hub keeps its room, room key and counters, in flash.
 #define SM_HUB_FLASH "sm-hub"
+
+// How many numbers of its counter the hub sets aside in flash at a time.
+#define SM_HUB_CTR_AHEAD 256
 
 // Room for the longest line the hub writes: a heard packet, every byte of
 // it escaped as \u00XX, plus the rest of the JSON.
@@ -50,9 +54,17 @@ void SceneMachineHub::begin(bool externalAntenna) {
   Serial.setTxTimeoutMs(20);
 #endif
   memset(jobs_, 0, sizeof(jobs_));
+  // The room key: made on the first start, kept from then on. And the
+  // counter, set aside ahead (nextCtr()).
   Preferences flash;
-  flash.begin(SM_HUB_FLASH, true);
+  flash.begin(SM_HUB_FLASH, false);
   flash.getString("room", room_, sizeof(room_));
+  if (flash.getBytes("key", key_, SM_KEY_SIZE) != SM_KEY_SIZE) {
+    esp_fill_random(key_, SM_KEY_SIZE);
+    flash.putBytes("key", key_, SM_KEY_SIZE);
+  }
+  ctrNext_ = flash.getULong64("ctrhi", 0);
+  ctrHigh_ = ctrNext_;
   flash.end();
   radioOk_ = radio_.begin(SM_HUB_CHANNEL, true, externalAntenna);
   pluggedAt_ = millis();
@@ -149,6 +161,8 @@ void SceneMachineHub::handleRequest(char *line, size_t len, bool tooLong) {
       report(id);
     } else if (end - p >= 5 && strncmp(p, "room=", 5) == 0) {
       setRoom(id, p + 5, end - p - 5);
+    } else if (end - p >= 5 && strncmp(p, "pair ", 5) == 0) {
+      handlePair(id, p + 5, end - p - 5);
     } else if ((end - p >= 5 && strncmp(p, "name=", 5) == 0) ||
                (end - p >= 4 && strncmp(p, "url=", 4) == 0)) {
       answerError(id, "unsupported");   // needs a USB-OTG hub (HUB.md)
@@ -187,7 +201,7 @@ void SceneMachineHub::handleEspnow(const char *id, const char *rest,
     answerError(id, "empty message");
     return;
   }
-  if (payloadLen > SM_MAX_PACKET) {
+  if (payloadLen > SM_MAX_PACKET - SM_SIGNED_EXTRA) {
     answerError(id, "too long");
     return;
   }
@@ -198,10 +212,25 @@ void SceneMachineHub::handleEspnow(const char *id, const char *rest,
       return;
     }
   }
+  enqueue(id, job.broadcast, job.to, p, payloadLen);
+}
+
+
+/**
+ * Signs a message and puts it in the queue, or answers with an error. A
+ * state (it starts with seq) needs no counter of its own; anything else
+ * gets the hub's next one (docs/SECURITY.md, "Counters").
+ */
+void SceneMachineHub::enqueue(const char *id, bool broadcast,
+                              const uint8_t to[6], const char *message,
+                              size_t len) {
   if (!radioOk_) {
     answerError(id, "no radio");
     return;
   }
+  Job job = {};
+  job.broadcast = broadcast;
+  memcpy(job.to, to, 6);
 
   int free = -1;
   for (int i = 0; i < SM_HUB_QUEUE; i++) {
@@ -214,10 +243,15 @@ void SceneMachineHub::handleEspnow(const char *id, const char *rest,
     answerError(id, "queue full");
     return;
   }
+  char text[SM_MAX_PACKET + 1];
+  memcpy(text, message, len);
+  bool isState = len >= 4 && strncmp(message, "seq=", 4) == 0;
+  len = sceneMachineSign(key_, text, len, sizeof(text), !isState,
+                         isState ? 0 : nextCtr());
   job.used = true;
   strcpy(job.id, id);
-  job.len = payloadLen;
-  memcpy(job.data, p, payloadLen);
+  job.len = len;
+  memcpy(job.data, text, len);
   job.sendsLeft = job.broadcast ? SM_HUB_REPEATS : 1;
   job.dueAt = micros();
   job.order = nextOrder_++;
@@ -307,18 +341,35 @@ void SceneMachineHub::finishJob(Job &job, bool ok) {
 
 
 /**
- * Writes every packet the radio heard as an espnow event. The packet is
- * passed on as it came, only escaped so it fits inside a JSON string.
+ * Writes every packet the radio heard as an espnow event. A signed one is
+ * checked, its counter and signature taken off, and `auth` says how it
+ * went: ok (signed with the room key, and newer than the last from that
+ * device), old (signed, but a replay), bad (the wrong signature) or none
+ * (not signed: a device in no room). The rest is passed on as it came,
+ * only escaped so it fits inside a JSON string.
  */
 void SceneMachineHub::passOnHeard() {
   SceneMachinePacket packet;
   while (radio_.receive(packet)) {
+    const char *text = (const char *)packet.data;
+    SceneMachineSigned parts;
+    sceneMachineSplitSigned(text, packet.len, parts);
+    const char *auth = "none";
+    if (parts.hasSig) {
+      if (!sceneMachineVerify(key_, text, parts)) {
+        auth = "bad";
+      } else {
+        bool isEvent = parts.bodyLen >= 4 && strncmp(text, "evt=", 4) == 0;
+        auth = freshFrom(packet.from, parts, isEvent) ? "ok" : "old";
+      }
+    }
     char from[18];
     SceneMachineRadio::formatMac(packet.from, from);
     int n = snprintf(out, sizeof(out),
                      "{\"ev\":\"espnow\",\"from\":\"%s\",\"rssi\":%d,"
-                     "\"message\":\"", from, packet.rssi);
-    for (int i = 0; i < packet.len; i++) {
+                     "\"auth\":\"%s\",\"message\":\"", from, packet.rssi,
+                     auth);
+    for (size_t i = 0; i < parts.bodyLen; i++) {
       uint8_t c = packet.data[i];
       if (c == '"' || c == '\\') {
         out[n++] = '\\';
@@ -333,6 +384,138 @@ void SceneMachineHub::passOnHeard() {
     out[n++] = '}';
     writeLine(out, n);
   }
+}
+
+
+/**
+ * Whether a signed message's counter is newer than the last one from that
+ * device, and if so, takes note of it. For events, the last one is kept
+ * in flash as well, so a recording of last week's `evt=solved` is still
+ * old after the hub restarts.
+ */
+bool SceneMachineHub::freshFrom(const uint8_t mac[6],
+                                const SceneMachineSigned &parts,
+                                bool keep) {
+  if (!parts.hasCtr) return false;
+  Heard *slot = nullptr;
+  Heard *oldest = &heard_[0];
+  for (Heard &h : heard_) {
+    if (h.used && memcmp(h.mac, mac, 6) == 0) {
+      slot = &h;
+      break;
+    }
+    if (!h.used || (oldest->used && h.at < oldest->at)) oldest = &h;
+  }
+  if (slot && parts.ctr <= slot->ctr) return false;
+  if (keep) {
+    char name[14];
+    flashName(mac, name);
+    Preferences flash;
+    flash.begin(SM_HUB_FLASH, false);
+    bool fresh = parts.ctr > flash.getULong64(name, 0);
+    if (fresh) flash.putULong64(name, parts.ctr);
+    flash.end();
+    if (!fresh) return false;
+  }
+  if (!slot) {
+    slot = oldest;
+    slot->used = true;
+    memcpy(slot->mac, mac, 6);
+  }
+  slot->ctr = parts.ctr;
+  slot->at = millis();
+  return true;
+}
+
+
+// The flash key for a device's last event counter: e and its MAC's hex.
+void SceneMachineHub::flashName(const uint8_t mac[6], char out[14]) {
+  snprintf(out, 14, "e%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2],
+           mac[3], mac[4], mac[5]);
+}
+
+
+/**
+ * The next number for a message the hub signs, set aside in flash
+ * SM_HUB_CTR_AHEAD at a time, so a restart carries on above any number
+ * already sent.
+ */
+uint64_t SceneMachineHub::nextCtr() {
+  if (ctrNext_ >= ctrHigh_) {
+    ctrHigh_ = ctrNext_ + SM_HUB_CTR_AHEAD;
+    Preferences flash;
+    flash.begin(SM_HUB_FLASH, false);
+    flash.putULong64("ctrhi", ctrHigh_);
+    flash.end();
+  }
+  return ctrNext_++;
+}
+
+
+/**
+ * `hub pair <MAC> <device's public key> [<room>]`: pairs a device in no
+ * room. The hub makes a key pair of its own for this one pairing, works
+ * out the secret it shares with the device, and sends the device
+ * `pair=1&key=...&pk=...&room=...`: the room key locked with that secret,
+ * and its own public key, so the device can unlock it. Nobody listening
+ * can. Answered like a message to one device. Takes about a quarter of a
+ * second.
+ */
+void SceneMachineHub::handlePair(const char *id, const char *rest,
+                                 size_t len) {
+  const char *p = rest;
+  const char *end = rest + len;
+  const char *word;
+  size_t wordLen;
+  nextWord(p, end, word, wordLen);
+  uint8_t to[6];
+  if (!SceneMachineRadio::parseMac(word, wordLen, to)) {
+    answerError(id, "bad address");
+    return;
+  }
+  const char *theirs;
+  size_t theirsLen;
+  nextWord(p, end, theirs, theirsLen);
+  const char *room = room_;
+  size_t roomLen = strlen(room_);
+  if (p < end) {
+    room = p;
+    roomLen = end - p;
+  }
+
+  SceneMachineKeyExchange exchange;
+  char ours[SM_PUBLIC_KEY_CHARS + 1];
+  uint8_t lock[SM_KEY_SIZE];
+  if (!exchange.start(ours) || !exchange.lockKey(theirs, theirsLen, lock)) {
+    answerError(id, "bad key");
+    return;
+  }
+  uint8_t locked[SM_KEY_SIZE];
+  for (size_t i = 0; i < SM_KEY_SIZE; i++) locked[i] = key_[i] ^ lock[i];
+  char lockedText[SM_PUBLIC_KEY_CHARS + 1];
+  sceneMachineBase64(locked, SM_KEY_SIZE, lockedText);
+
+  char message[SM_MAX_PACKET + 1];
+  int n = snprintf(message, sizeof(message), "pair=1&key=%s&pk=%s",
+                   lockedText, ours);
+  if (roomLen > 0) {
+    n += snprintf(message + n, sizeof(message) - n, "&room=%.*s",
+                  (int)roomLen, room);
+  }
+
+  // A device paired anew starts its own counter wherever it is: forget
+  // the last one heard from it.
+  for (Heard &h : heard_) {
+    if (h.used && memcmp(h.mac, to, 6) == 0) h.used = false;
+  }
+  char name[14];
+  flashName(to, name);
+  Preferences flash;
+  flash.begin(SM_HUB_FLASH, false);
+  flash.remove(name);
+  flash.end();
+
+  enqueue(id, false, to, message, n);
 }
 
 
@@ -378,7 +561,8 @@ void SceneMachineHub::report(const char *id) {
                    "{\"ev\":\"hub\"%s%s,\"kind\":\"hub\",\"protocol\":%d,"
                    "\"firmware\":\"%s\",\"chip\":\"%s\",\"usb\":\"%s\","
                    "\"mac\":\"%s\",\"channel\":%d,\"queue\":%d,"
-                   "\"room\":\"%s\",\"radio\":%s,\"dropped\":%lu,"
+                   "\"room\":\"%s\",\"signed\":true,\"radio\":%s,"
+                   "\"dropped\":%lu,"
                    "\"uptime\":%llu}",
                    id[0] ? ",\"id\":" : "", id, SM_HUB_PROTOCOL,
                    SM_HUB_FIRMWARE, CONFIG_IDF_TARGET, SM_USB, macText,
