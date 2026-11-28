@@ -8,7 +8,9 @@
 #include "SceneMachineHub.h"
 #include "SceneMachineUsb.h"
 
-// How long to wait for the radio to finish sending one packet.
+// How long a packet can take before the radio is asked to send the next
+// anyway. It's usually a millisecond or two; a hub that doesn't answer
+// makes the radio retry for longer.
 #define SM_SEND_WAIT_MS 50
 
 // Keys a sketch can't report: the format's own bookkeeping.
@@ -110,6 +112,7 @@ void SceneMachineDevice::work() {
   readSerial();
   resendEvents();
   sendReportsIfDue();
+  sendNextPacket();
 }
 
 
@@ -368,16 +371,51 @@ void SceneMachineDevice::sendEventLine(Waiting &event) {
  * Sends a message: on Serial always, and on the radio too unless it's an
  * answer to a message that came in on Serial. On the radio it goes to `to`,
  * or to everyone if to is nullptr.
+ *
+ * Why a queue? The radio sends one packet at a time, and waiting for each
+ * to finish would stall the sketch's loop, and with it an animation. So a
+ * packet waits in the queue, and work() hands it to the radio when the one
+ * before has gone.
  */
 void SceneMachineDevice::sendMessage(const char *message, size_t len,
-                                  const uint8_t *to, bool viaRadio) {
+                                     const uint8_t *to, bool viaRadio) {
   Serial.write((const uint8_t *)message, len);
   Serial.write('\n');
-  if (!viaRadio || !radioOk_) return;
-  if (!radio_.send(to, (const uint8_t *)message, len)) return;
-  uint32_t start = millis();
-  bool ok;
-  while (millis() - start < SM_SEND_WAIT_MS) {
-    if (radio_.sendDone(ok)) return;
+  if (!viaRadio || !radioOk_ || len > SM_MAX_MESSAGE) return;
+
+  if (queued_ == SM_SEND_QUEUE) {          // full: drop the oldest
+    queueStart_ = (queueStart_ + 1) % SM_SEND_QUEUE;
+    queued_--;
+  }
+  Outgoing &packet = queue_[(queueStart_ + queued_) % SM_SEND_QUEUE];
+  packet.toHub = to != nullptr;
+  if (to) memcpy(packet.to, to, 6);
+  packet.len = len;
+  memcpy(packet.data, message, len);
+  queued_++;
+  sendNextPacket();
+}
+
+
+/**
+ * Hands the next waiting packet to the radio, once the last one has gone
+ * (or has taken longer than SM_SEND_WAIT_MS). It never waits.
+ */
+void SceneMachineDevice::sendNextPacket() {
+  if (sending_) {
+    bool ok;
+    if (radio_.sendDone(ok) || millis() - sentAt_ >= SM_SEND_WAIT_MS) {
+      sending_ = false;
+    }
+  }
+  if (sending_ || queued_ == 0) return;
+
+  Outgoing &packet = queue_[queueStart_];
+  queueStart_ = (queueStart_ + 1) % SM_SEND_QUEUE;
+  queued_--;
+  if (radio_.send(packet.toHub ? packet.to : nullptr,
+                  (const uint8_t *)packet.data, packet.len)) {
+    sending_ = true;
+    sentAt_ = millis();
   }
 }

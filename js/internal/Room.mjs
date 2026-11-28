@@ -154,8 +154,8 @@ export class Room {
    */
   set (filter = {}, values = {}) {
     const { seq, devices, fade, rest } = this.#prepare(filter, values);
-    if (!this.#hubReady()) return;
     for (const [plugin, group] of this.#byPlugin(devices)) {
+      if (!this.#canSend(plugin)) continue;
       this.#apply(plugin, group, rest, { seq, filter, fade, confirm: false });
     }
   }
@@ -174,11 +174,14 @@ export class Room {
     if (devices.length === 0) {
       throw missingError([], 'No devices match that filter');
     }
-    if (!this.#hubReady()) {
-      throw missingError(devices.map(d => d.name), 'No hub is connected');
+    const groups = [...this.#byPlugin(devices)];
+    const hubless = groups.filter(([plugin]) => !this.#canSend(plugin));
+    if (hubless.length > 0) {
+      throw missingError(hubless.flatMap(([, group]) => group)
+        .map(d => d.name), 'No hub is connected');
     }
     const confirmedIds = new Set();
-    await Promise.all([...this.#byPlugin(devices)].map(
+    await Promise.all(groups.map(
       async ([plugin, group]) => {
         const result = await plugin.apply(this.#hub, group, rest, {
           seq, filter, fade, confirm: true, timeoutMs, clock: this.#clock,
@@ -262,10 +265,9 @@ export class Room {
 
   // Re-sends every latest state, once per seq, with its original filter.
   #refresh () {
-    if (!this.#hubReady()) return;
     for (const { state, devices } of this.#registry.latestGroups()) {
       for (const [plugin, group] of this.#byPlugin(devices)) {
-        if (!plugin.constructor.refresh) continue;
+        if (!plugin.constructor.refresh || !this.#canSend(plugin)) continue;
         this.#apply(plugin, group, state.values,
           { seq: state.seq, filter: state.filter, confirm: false });
       }
@@ -276,6 +278,13 @@ export class Room {
   // property (the tests' FakeHub) is always there.
   #hubReady () {
     return this.#hub !== null && this.#hub.connected !== false;
+  }
+
+  // Whether a plugin can send now: a hub is there, or it needs none (a
+  // simulator, or a brand reached over the network, says static needsHub =
+  // false, and gets hub as null).
+  #canSend (plugin) {
+    return plugin.constructor.needsHub === false || this.#hubReady();
   }
 
   // A device was heard from: it's online, with this signal strength.

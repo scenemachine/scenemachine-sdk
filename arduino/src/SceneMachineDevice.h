@@ -77,6 +77,10 @@
 #define SM_EVENT_FAST_FOR_MS 2000
 #define SM_EVENT_SLOW_MS 2000
 
+// How many radio packets wait their turn to go out. Past that, the oldest
+// is dropped: reports and events are sent again anyway.
+#define SM_SEND_QUEUE 4
+
 
 /**
  * One device. A board is one device, so a sketch has one of these, called
@@ -158,6 +162,14 @@ class SceneMachineDevice {
     char value[SM_MAX_REPORT_VALUE + 1];
   };
 
+  // A radio packet waiting its turn.
+  struct Outgoing {
+    bool toHub;                   // to hub_, or else to everyone
+    uint8_t to[6];
+    uint8_t len;
+    char data[SM_MAX_MESSAGE];
+  };
+
   // An event waiting for the page's got=.
   struct Waiting {
     bool used;
@@ -177,7 +189,8 @@ class SceneMachineDevice {
   void resendEvents();
   void sendEventLine(Waiting &event);
   void sendMessage(const char *message, size_t len, const uint8_t *to,
-                bool viaRadio = true);
+                   bool viaRadio = true);
+  void sendNextPacket();
 
   char name_[SM_MAX_NAME + 1] = "";
   char type_[SM_MAX_NAME + 1] = "";
@@ -205,4 +218,10 @@ class SceneMachineDevice {
 
   Waiting events_[SM_MAX_EVENTS] = {};
   uint32_t nextEs_ = 0;
+
+  Outgoing queue_[SM_SEND_QUEUE];
+  uint8_t queueStart_ = 0;
+  uint8_t queued_ = 0;
+  bool sending_ = false;          // a packet is on its way
+  uint32_t sentAt_ = 0;
 };

@@ -5,7 +5,8 @@
  * - the hub, which sits on a computer's USB and passes messages between a web
  *   page and the room's devices (docs/HUB.md);
  * - devices, the LED strips, candles and props that act on those messages
- *   and answer (arduino/README.md).
+ *   and answer (arduino/README.md). An LED device's effects, like flame,
+ *   run on the device itself (SceneMachineLeds.h).
  *
  * Both talk over ESP-NOW, a radio built into every ESP32 that sends short
  * messages straight from board to board, with no Wi-Fi network in between.
@@ -34,3 +35,6 @@
 #include "SceneMachineHub.h"
 #include "SceneMachineMessage.h"
 #include "SceneMachineDevice.h"
+#include "SceneMachineMath.h"
+#include "SceneMachineEffects.h"
+#include "SceneMachineLeds.h"

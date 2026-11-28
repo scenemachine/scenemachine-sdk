@@ -5,6 +5,8 @@
  * built-in plugin for Scene Machine's own devices, is exported too, as the
  * worked example for anyone writing a plugin of their own; SceneMachine
  * already includes it, so a page never needs to pass it in.
+ * SimulatedLedsPlugin draws LED strips on the page instead, for trying
+ * effects with no hardware; a page passes it in to use it.
  *
  * Why a front door, instead of importing SceneMachine.mjs directly? So a page
  * depends on one address that never moves. The files behind it can be
@@ -12,8 +14,9 @@
  * same names, no page using the SDK has to change.
  *
  * @example
- * import { SceneMachine } from './js/index.mjs';
+ * import { SceneMachine, SimulatedLedsPlugin } from './js/index.mjs';
  */
 
 export { SceneMachine } from './SceneMachine.mjs';
 export { SceneMachinePlugin } from './plugins/SceneMachinePlugin.mjs';
+export { SimulatedLedsPlugin } from './plugins/SimulatedLedsPlugin.mjs';

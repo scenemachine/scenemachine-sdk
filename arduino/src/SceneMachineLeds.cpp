@@ -1,0 +1,184 @@
+/**
+ * SceneMachineLeds.cpp: the layers' pixels, on a real strip, sent by the
+ * ESP32's RMT.
+ *
+ * A few words:
+ * - RMT: the part of an ESP32 that sends a train of timed pulses by itself,
+ *   once it's told what they are.
+ * - Bytes encoder: the RMT's way of turning each byte into pulses as it
+ *   goes, so the pixels need only their own 3 bytes each in memory.
+ * - Latch: the pause, the data line held low, that tells the strip a frame
+ *   is over and to light it.
+ */
+
+#include "SceneMachineLeds.h"
+
+// The RMT's clock, 10 MHz: each tick is a tenth of a microsecond.
+static const uint32_t TICKS_PER_SECOND = 10000000;
+
+// A WS2812 bit, in ticks: a 0 is 0.4 us high then 0.8 us low, a 1 is 0.8
+// high then 0.4 low.
+static const uint16_t SHORT_TICKS = 4;
+static const uint16_t LONG_TICKS = 8;
+
+// The latch, in microseconds. Older WS2812s need 50; newer ones 280.
+static const uint32_t LATCH_MICROS = 300;
+
+
+void SceneMachineLeds::setPin(int pin) {
+  pin_ = pin;
+  stop();
+}
+
+
+void SceneMachineLeds::setPixels(uint16_t count) {
+  count_ = count;
+  stop();
+}
+
+
+bool SceneMachineLeds::setLayout(const char *layout) {
+  if (strcmp(layout, "grb") == 0) {
+    order_[0] = 1;
+    order_[1] = 0;
+    order_[2] = 2;
+  } else if (strcmp(layout, "rgb") == 0) {
+    order_[0] = 0;
+    order_[1] = 1;
+    order_[2] = 2;
+  } else {
+    return false;
+  }
+  drawn_ = false;
+  return true;
+}
+
+
+void SceneMachineLeds::setState(const SceneMachineMessage &state) {
+  if (!layers_.setState(state, millis())) {
+    Serial.printf("# Unknown effect: %s\n", state["effect"].text());
+  }
+  drawn_ = false;
+}
+
+
+/**
+ * Called by the RMT, from an interrupt, when a frame has gone out. It only
+ * notes the time, for the latch.
+ */
+bool SceneMachineLeds::sent(rmt_channel_handle_t channel,
+                            const rmt_tx_done_event_data_t *event,
+                            void *self) {
+  (void)channel;
+  (void)event;
+  SceneMachineLeds *leds = (SceneMachineLeds *)self;
+  leds->sentAt_ = micros();
+  leds->sending_ = false;
+  return false;
+}
+
+
+/**
+ * Sets the RMT up with the pin and length, once they're both known, and
+ * again if one changes.
+ *
+ * @returns false if the chip refused, with a note on Serial
+ */
+bool SceneMachineLeds::start() {
+  pixels_ = (uint8_t *)calloc(count_, 3);
+
+  rmt_tx_channel_config_t channel = {};
+  channel.gpio_num = (gpio_num_t)pin_;
+  channel.clk_src = RMT_CLK_SRC_DEFAULT;
+  channel.resolution_hz = TICKS_PER_SECOND;
+  channel.mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL;
+  channel.trans_queue_depth = 1;
+
+  rmt_bytes_encoder_config_t bits = {};
+  bits.bit0.level0 = 1;
+  bits.bit0.duration0 = SHORT_TICKS;
+  bits.bit0.level1 = 0;
+  bits.bit0.duration1 = LONG_TICKS;
+  bits.bit1.level0 = 1;
+  bits.bit1.duration0 = LONG_TICKS;
+  bits.bit1.level1 = 0;
+  bits.bit1.duration1 = SHORT_TICKS;
+  bits.flags.msb_first = 1;
+
+  rmt_tx_event_callbacks_t callbacks = {};
+  callbacks.on_trans_done = sent;
+
+  if (!pixels_ || rmt_new_tx_channel(&channel, &channel_) != ESP_OK ||
+      rmt_new_bytes_encoder(&bits, &encoder_) != ESP_OK ||
+      rmt_tx_register_event_callbacks(channel_, &callbacks, this) != ESP_OK ||
+      rmt_enable(channel_) != ESP_OK) {
+    Serial.printf("# The strip on pin %d couldn't be set up\n", pin_);
+    stop();
+    failed_ = true;
+    return false;
+  }
+  sending_ = false;
+  sentAt_ = micros();
+  started_ = true;
+  drawn_ = false;
+  return true;
+}
+
+
+/**
+ * Lets go of the RMT and the pixels, after the frame being sent, if any.
+ */
+void SceneMachineLeds::stop() {
+  if (channel_) {
+    rmt_tx_wait_all_done(channel_, 100);
+    rmt_disable(channel_);
+    rmt_del_channel(channel_);
+    channel_ = nullptr;
+  }
+  if (encoder_) {
+    rmt_del_encoder(encoder_);
+    encoder_ = nullptr;
+  }
+  free(pixels_);
+  pixels_ = nullptr;
+  started_ = false;
+  failed_ = false;
+}
+
+
+// Whether the strip can take a new frame: the last one has gone, and the
+// latch is over.
+bool SceneMachineLeds::ready() const {
+  return !sending_ && micros() - sentAt_ >= LATCH_MICROS;
+}
+
+
+void SceneMachineLeds::draw() {
+  if (pin_ < 0 || count_ == 0 || failed_) return;
+  if (!started_ && !start()) return;
+
+  // A frame when one is due, or at once after a new state. A strip too
+  // long for SM_FRAMES_PER_SECOND just draws as often as it can.
+  uint32_t now = millis();
+  if (drawn_ && now - frameAt_ < 1000 / SM_FRAMES_PER_SECOND) return;
+  if (!ready()) return;
+  frameAt_ = now;
+  drawn_ = true;
+
+  uint32_t began = micros();
+  layers_.tidy(now);
+  for (uint16_t i = 0; i < count_; i++) {
+    SceneMachineColor c = layers_.draw(now, i, count_);
+    uint8_t *pixel = pixels_ + i * 3;
+    pixel[order_[0]] = c.r;
+    pixel[order_[1]] = c.g;
+    pixel[order_[2]] = c.b;
+  }
+
+  rmt_transmit_config_t once = {};
+  sending_ = true;
+  if (rmt_transmit(channel_, encoder_, pixels_, count_ * 3, &once) != ESP_OK) {
+    sending_ = false;
+  }
+  showMicros_ = micros() - began;
+}

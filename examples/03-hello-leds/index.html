@@ -1,0 +1,292 @@
+<!doctype html>
+<!-- 03-hello-leds: effects on a real strip and a simulated one, together. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hello, LEDs</title>
+<link rel="icon" href="../../assets/img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="../../assets/css/scenemachine.css">
+<style>
+  /* This page only: the simulated strip, and the controls. */
+  #strip {
+    display: block;
+    width: 100%;
+    height: 120px;
+    border-radius: 8px;
+    background: #000;
+    margin-bottom: 8px;
+  }
+  #mac, select, input[type="color"] {
+    font: 16px var(--font);
+    padding: 6px 8px;
+    margin: 0 8px 8px 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  #mac {
+    font-family: var(--mono);
+    width: 100%;
+    max-width: 260px;
+  }
+  input[type="color"] {
+    width: 56px;
+    height: 38px;
+    padding: 2px;
+    vertical-align: middle;
+  }
+  label {
+    display: inline-block;
+    margin: 0 12px 8px 0;
+  }
+  input[type="range"] {
+    vertical-align: middle;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hello, LEDs</h1>
+  <p class="intro">This page shows effects, like a flame, lightning or
+    scrolling stripes, on a strip of LEDs: a real one running the HelloLeds sketch, a
+    simulated one drawn below, or both at once. The page sends the same
+    state to both, and they show the same pixels.</p>
+
+  <section class="intro">
+    <h2>What you need</h2>
+    <ul>
+      <li><strong>Nothing, to begin.</strong> The simulated strip works
+        with no hardware at all.</li>
+      <li>For a real strip: a hub on this device's USB (<a
+        href="../01-connect/">try 01-connect first</a>), and a second board
+        running <code>arduino/examples/HelloLeds</code>, with a WS2812
+        strip on its pin (three pixels on GPIO 4 of a C3 SuperMini, as the
+        sketch comes). Type in its MAC below; it prints it when it starts,
+        in the Serial Monitor (115200 baud).</li>
+    </ul>
+    <h2>Try this</h2>
+    <ul>
+      <li><strong>Press Flame,</strong> then Throb, then Off, with a fade
+        of 2 seconds. Each one blends in over the last, still moving.</li>
+      <li><strong>Press another effect halfway through a fade.</strong> The
+        half-done fade blends away smoothly, without a jump.</li>
+      <li><strong>Make the simulated strip 300 pixels long.</strong> The
+        flame rolls along it, as it would around a room.</li>
+      <li><strong>Try the examples,</strong> each one state: police lights
+        are stripes, scrolling; fireworks are lightning with a palette.
+        Then try them on 3 pixels, to see what a short strip makes of
+        them.</li>
+      <li><strong>With a real strip,</strong> set the simulated one to 3
+        pixels, and compare the two side by side.</li>
+    </ul>
+    <h2>How it works</h2>
+    <p>Both strips carry the tag <code>candle</code>, so one call reaches
+      them both: <code>sm.set({ tags: ['candle'] }, { effect: 'flame',
+      fade: 2000 })</code>. The real one hears it over the radio and
+      animates it itself. The simulated one is a device too, from
+      <code>SimulatedLedsPlugin</code>, and runs the very same effects in
+      JavaScript, checked against the same frames as the board's
+      (<code>docs/test-vectors/effects.json</code>).</p>
+  </section>
+
+  <section class="card">
+    <p id="hub" class="status wait">Looking for a hub...</p>
+    <button id="connect" class="primary" hidden>Connect</button>
+  </section>
+
+  <section class="card">
+    <h2>The effect</h2>
+    <button class="effect primary" data-effect="flame">Flame</button>
+    <button class="effect" data-effect="throb">Throb</button>
+    <button class="effect" data-effect="solid">Solid</button>
+    <button class="effect" data-effect="stripes">Stripes</button>
+    <button class="effect" data-effect="lightning">Lightning</button>
+    <button class="effect" data-effect="strobe">Strobe</button>
+    <button class="effect" data-effect="sparkle">Sparkle</button>
+    <button class="effect" data-effect="off">Off</button>
+    <p class="muted">Strobe flashes 2.5 times a second as it comes. Faster
+      than about 3 a second can trigger seizures in people with
+      photosensitive epilepsy.</p>
+    <h2>Examples</h2>
+    <button class="effect" data-state='{"effect":"stripes",
+      "colors":["#ff0000","#0000ff"],"scroll":0.8}'>Police</button>
+    <button class="effect" data-state='{"effect":"stripes",
+      "colors":["#ff0000","#0000ff"],"blend":1}'>Gradient</button>
+    <button class="effect" data-state='{"effect":"stripes",
+      "colors":["#ff0000","#ffff00","#00ff00","#00ffff","#0000ff"],
+      "blend":1,"scroll":0.1}'>Rainbow</button>
+    <button class="effect" data-state='{"effect":"stripes",
+      "colors":["#000000","#ff3300","#000000"],
+      "starts":["0%","45%","55%"]}'>Center band</button>
+    <button class="effect" data-state='{"effect":"lightning",
+      "colors":["#ff0000","#00ff00","#0000ff","#ffff00"]}'>Fireworks</button>
+    <button class="effect" data-state='{"effect":"strobe",
+      "color":"#ff0000","rate":0.2,"duty":0.5}'>Alarm</button>
+    <button class="effect" data-state='{"effect":"sparkle",
+      "color":"#ffdcb4","accent":"#040108"}'>Starry night</button>
+    <button class="effect" data-state='{"effect":"flame",
+      "color":"#44ff00","accent":"#031100"}'>Toxic flame</button>
+    <p>
+      <label>Color <input id="color" type="color" value="#ff7814"></label>
+      <label><input id="own-color" type="checkbox" checked> The effect's
+        own (examples always use their own)</label>
+    </p>
+    <p>
+      <label>Fade <select id="fade">
+        <option value="0">none</option>
+        <option value="500">0.5 s</option>
+        <option value="2000" selected>2 s</option>
+        <option value="5000">5 s</option>
+      </select></label>
+      <label>Brightness <input id="brightness" type="range" min="0" max="1"
+        step="0.05" value="1"></label>
+    </p>
+    <p id="sent" class="muted">Nothing sent yet.</p>
+  </section>
+
+  <section class="card">
+    <h2>The simulated strip</h2>
+    <canvas id="strip"></canvas>
+    <label>Pixels <select id="pixels">
+      <option>3</option>
+      <option selected>30</option>
+      <option>300</option>
+      <option>1000</option>
+    </select></label>
+  </section>
+
+  <section class="card">
+    <h2>The real strip</h2>
+    <form id="mac-form">
+      <input id="mac" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off"
+        spellcheck="false" aria-label="The board's MAC">
+      <button type="submit">Use this MAC</button>
+    </form>
+    <p id="device" class="muted">No board yet: type its MAC above, or just
+      use the simulated strip.</p>
+  </section>
+</main>
+
+<script type="module">
+import { SceneMachine, SimulatedLedsPlugin } from '../../js/index.mjs';
+
+const NAME = 'my-hello-leds';    // the name in the sketch's setName()
+const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
+const $ = id => document.getElementById(id);
+const leds = new SimulatedLedsPlugin();
+const sm = new SceneMachine({ plugins: [leds] });
+let mac = null;
+let stopDrawing = () => {};
+
+
+// The hub: connected or not.
+sm.on('hub-changed', ({ connected }) => {
+  if (connected) {
+    $('hub').textContent = 'Hub connected';
+    $('hub').className = 'status good';
+  } else {
+    $('hub').textContent = 'No hub: the simulated strip still works';
+    $('hub').className = 'status bad';
+  }
+  $('connect').hidden = connected || !SceneMachine.support().usb;
+});
+$('connect').onclick = () => sm.connect().catch(error => {
+  if (error.code !== 'cancelled') console.warn(error);
+});
+
+
+// The devices: the simulated strip, and the real one once its MAC is known.
+// Both have the tag "candle", so one set() reaches both.
+function loadDevices () {
+  const devices = [{
+    id: 'simulated-strip', plugin: 'simulated-leds', name: 'simulated-strip',
+    type: 'led', tags: ['candle'], data: { pixels: Number($('pixels').value) },
+  }];
+  if (mac) {
+    devices.push({
+      id: mac, plugin: 'scenemachine', name: NAME, type: 'led',
+      tags: ['candle'],
+    });
+  }
+  sm.loadDevices(devices);
+  stopDrawing();
+  stopDrawing = leds.show(sm.device('simulated-strip'), $('strip'));
+}
+
+$('pixels').onchange = loadDevices;
+
+$('mac-form').onsubmit = event => {
+  event.preventDefault();
+  const typed = $('mac').value.trim().toUpperCase().replaceAll('-', ':');
+  if (!MAC.test(typed)) {
+    $('device').textContent = 'That isn\'t a MAC: six pairs of hex digits, ' +
+      'like 24:6F:28:0A:1B:2C.';
+    return;
+  }
+  useMac(typed);
+  try {
+    localStorage.setItem('hello-leds-mac', typed);
+  } catch {
+    // Nowhere to remember it; it'll need typing again next time.
+  }
+};
+
+function useMac (typed) {
+  mac = typed;
+  $('mac').value = typed;
+  $('device').textContent = `Sending to ${NAME} at ${typed}, too.`;
+  loadDevices();
+}
+
+try {
+  const saved = localStorage.getItem('hello-leds-mac');
+  if (saved) mac = saved;
+} catch {
+  // Nothing remembered.
+}
+if (mac) {
+  useMac(mac);
+} else {
+  loadDevices();
+}
+
+
+// The canvas is drawn at its real size, so pixels stay crisp.
+function sizeCanvas () {
+  const canvas = $('strip');
+  canvas.width = canvas.clientWidth * devicePixelRatio;
+  canvas.height = canvas.clientHeight * devicePixelRatio;
+}
+sizeCanvas();
+addEventListener('resize', sizeCanvas);
+
+
+// The effect buttons: each sends one state to everything tagged "candle".
+// An example's state is written on its button.
+for (const button of document.querySelectorAll('.effect')) {
+  button.onclick = () => {
+    let state;
+    if (button.dataset.state) {
+      state = JSON.parse(button.dataset.state);
+    } else {
+      state = { effect: button.dataset.effect };
+      if (!$('own-color').checked) state.color = $('color').value;
+    }
+    const brightness = Number($('brightness').value);
+    if (brightness !== 1) state.brightness = brightness;
+    const fade = Number($('fade').value);
+    if (fade > 0) state.fade = fade;
+    sm.set({ tags: ['candle'] }, state);
+    $('sent').textContent = `Sent ${JSON.stringify(state)}`;
+  };
+}
+
+sm.on('error', ({ error, context }) => {
+  $('sent').textContent = `Error: ${error.message} (${context})`;
+});
+</script>
+</body>
+</html>

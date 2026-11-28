@@ -1,6 +1,6 @@
 # The Arduino SDK
 
-> **Partly built.** Here now: the radio layer, the hub firmware, the message parser, and the device layer: states, filters, `seq`, acks, reports and events ([Building a device](#building-a-device)). Still design, as far as we understand it today: pairing, `who`, the effects and colors, and firmware updates. See the [roadmap](../ROADMAP.md).
+> **Partly built.** Here now: the radio layer, the hub firmware, the message parser, the device layer: states, filters, `seq`, acks, reports and events ([Building a device](#building-a-device)), and LED strips with every effect in [EFFECTS.md](../docs/EFFECTS.md#the-list), on RGB strips ([Building an LED device](#building-an-led-device)). Still design, as far as we understand it today: pairing, `who`, RGBW and other LED layouts, and firmware updates. See the [roadmap](../ROADMAP.md).
 
 The Arduino library for building Scene Machine devices and the hub on ESP32 boards, and the reference for anyone building a device another way. Anything that can read a line of text and do the right thing can be a device ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 4).
 
@@ -53,8 +53,13 @@ arduino/
     SceneMachineUsb.*      which kind of USB the board has, and a USB fix
     SceneMachineMessage.*  reads one message
     SceneMachineDevice.*   a device: states, filters, acks, reports, events
+    SceneMachineMath.*     FastLED's 8-bit math: waves, noise, blends
+    SceneMachineEffects.*  the list of effects, and the layers that fade between them
+    effects/               one file for each effect, and the tools they share
+    SceneMachineLeds.*     a strip: the effects on real pixels, sent by the RMT
   examples/
     HelloDevice/           the smallest device: its own LED and BOOT button
+    HelloLeds/             a strip showing the room's effects: a candle
     Hub/                   the hub firmware (docs/HUB.md)
     Listener/              a test tool: prints everything it hears on the radio
   tests/
@@ -62,10 +67,14 @@ arduino/
     hub_test.py            checks a real hub, with a Listener board beside it
     message_test.py        checks the message parser against the shared vectors
     message_dump.cpp       the parser, built on a computer for message_test.py
+    effects_test.py        checks the effects against the shared frames
+    effects_dump.cpp       the effects, built on a computer for effects_test.py
     EventTest/             a test tool: sends an event every 3 seconds
 ```
 
-Planned beside them: the effects, a `Candle` example, and `RadioModule`, the radio-to-serial bridge for other controllers (ARCHITECTURE.md, decision 14).
+Planned beside them: `RadioModule`, the radio-to-serial bridge for other controllers (ARCHITECTURE.md, decision 14).
+
+**It needs the esp32 core 3** (ESP-IDF 5) or newer, and no other libraries: LED strips are sent by the ESP32's own RMT.
 
 **To install it,** copy this `arduino/` folder into your Arduino `libraries` folder and rename it `SceneMachine`, or zip it and use Sketch → Include Library → Add .ZIP Library. The examples then show up under File → Examples → SceneMachine. (The Library Manager wants a library at the root of its own repository, so listing it there will need a small mirror repository; see the [roadmap](../ROADMAP.md).)
 
@@ -130,6 +139,47 @@ An **RGB LED** (one tiny chip, often a WS2812) takes `rgbLedWrite(pin, red, gree
 
 Then open [`examples/02-hello-device/`](../examples/02-hello-device/) with a hub plugged in, and type in the MAC the board printed.
 
+### Building an LED device
+
+An LED device runs its effects itself: the page sends `{ effect: 'flame' }` once, and the board flickers on its own, so no flicker ever crosses the radio ([EFFECTS.md](../docs/EFFECTS.md)). [HelloLeds](examples/HelloLeds/HelloLeds.ino) adds a `SceneMachineLeds` to HelloDevice:
+
+```cpp
+#include <SceneMachine.h>
+
+SceneMachineDevice me;
+SceneMachineLeds leds;
+
+void setup() {
+  me.setName("my-hello-leds");
+  me.setType("led");
+  leds.setPin(4);              // the strip's data wire
+  leds.setPixels(3);           // how many pixels it has
+  leds.setLayout("grb");       // most strips; if red shows as green, "rgb"
+  me.begin();
+}
+
+void loop() {
+  if (me.newState()) {
+    leds.setState(me);         // start showing it, fading if it says so
+  }
+  leds.draw();                 // the next frame, when one is due
+}
+```
+
+| Call | What it does |
+|---|---|
+| `leds.setPin(4)`, `leds.setPixels(3)`, `leds.setLayout("grb")` | Where the strip is, how long, and the order it takes its colors in. Set when the sketch runs, so one firmware drives any strip, from a 3-pixel candle to a room. |
+| `leds.setState(me)` | Starts showing the state: its `effect`, colors and levels, fading in over what's showing for `fade` milliseconds. An unknown effect is ignored, with a note on Serial. A state that looks just like the one showing changes nothing, so the page's repeats don't restart a throb. |
+| `leds.draw()` | Draws a frame if one is due, at most 30 a second, and otherwise returns at once. Call it every loop. |
+
+**Effects are a function of the time.** Every pixel is worked out from the state and how long it has been showing, and nothing else, so the same moment always looks the same: on a strip, in the [simulator](../js/README.md#simulated-leds), or in a test. A slow frame can't make them drift apart.
+
+**Fades are layers.** A new state fades in over the last, and both keep moving: a flame fading out keeps flickering as it dims. A state arriving mid-fade fades in over the half-done fade, so nothing jumps. Up to 3 layers run at once; a fourth drops the oldest.
+
+**Sending never stalls the loop.** The device's radio packets wait in a small queue, and go out one at a time as the radio finishes each, so a report or event never makes a flame hitch.
+
+Each effect is a file in `src/effects/`, listed in `SceneMachineEffects.cpp`, with the steps for adding one ([EFFECTS.md, "Adding an effect"](../docs/EFFECTS.md#adding-an-effect)). They're built on FastLED's 8-bit math (`SceneMachineMath.cpp`, copied under FastLED's MIT license so a sketch doesn't need FastLED, and checked against FastLED itself on a board). Their JavaScript twins are in [`js/effects/`](../js/effects/).
+
 ### Building the hub
 
 In the Arduino IDE, open File → Examples → SceneMachine → Hub, pick your board, and check its USB settings:
@@ -157,6 +207,14 @@ python3 arduino/tests/message_test.py
 
 It builds `SceneMachineMessage.cpp` with the computer's own compiler and checks every case in [`docs/test-vectors/messages.json`](../docs/test-vectors/README.md): the same values or the same error for each message, every encoded message reading back as its input, and numbers written exactly as the JavaScript writes them.
 
+Check the effects the same way:
+
+```
+python3 arduino/tests/effects_test.py
+```
+
+It plays every case in [`docs/test-vectors/effects.json`](../docs/test-vectors/README.md#effectsjson), states arriving at set times, and checks every frame pixel for pixel, plus a sample of every math function. The JavaScript tests check the simulator against the same table. After changing an effect on purpose, `--write` puts the new frames in the table; look over the diff before committing it.
+
 Compile every sketch, examples and test tools, for every hub family (needs `arduino-cli` and the esp32 core):
 
 ```
@@ -171,12 +229,14 @@ python3 arduino/tests/hub_test.py --hub /dev/cu.usbmodem1 --listener /dev/cu.usb
 
 It checks the report, the 5 copies of each broadcast and their spacing, a burst taking turns, a full queue, unicasts that are and aren't acked, a device's message coming up untouched, every kind of bad request, and that reopening the port doesn't restart the hub. Add `--replug` to also check a hub on its own power through a USB replug. Every hub family in [the test set](../docs/HUB.md#tested-on-every-release) passes it before a release.
 
-For a device, flash HelloDevice and try everything on [`examples/02-hello-device/`](../examples/02-hello-device/). For events, flash [EventTest](tests/EventTest/EventTest.ino) instead: the same page logs a `tick` every 3 seconds. Unplug the hub for a few seconds, and the ticks sent meanwhile arrive once it's back, each one once.
+For a device, flash HelloDevice and try everything on [`examples/02-hello-device/`](../examples/02-hello-device/). For LEDs, flash HelloLeds and use [`examples/03-hello-leds/`](../examples/03-hello-leds/), with the simulated strip at the same length beside it. For events, flash [EventTest](tests/EventTest/EventTest.ino) instead: the same page logs a `tick` every 3 seconds. Unplug the hub for a few seconds, and the ticks sent meanwhile arrive once it's back, each one once.
 
 ## Open questions
 
 - The exact keys of `who`, pairing, unpairing and firmware-chunk messages (settled with pairing and updates).
-- Which effects ship in the first version, and their keys ([EFFECTS.md](../docs/EFFECTS.md)).
-- **A device's sends wait for the radio,** up to 50 ms each, so a sketch's loop stalls a moment while it sends. Fine for HelloDevice; an animation (the candle) may want them queued instead.
+- The other effects, and RGBW and warm-and-cool-white strips ([EFFECTS.md](../docs/EFFECTS.md)).
+- **Long strips:** 1000 pixels take 30 ms to send on the wire (40 ms for RGBW), so a strip much past 1000 draws fewer than 30 frames a second; several pins at once would fix that. The RMT sends in the background, refilled from an interrupt every few dozen bits. Busy radio traffic could delay that interrupt and garble a frame: to test on a long strip, and the S3's RMT can use DMA if it does.
+- **Cheaper frames for long strips.** Working out 1000 pixels' colors takes the loop 1 to 12 ms a frame, measured: `solid` about 1 ms; `flame` 3 ms on an S3, 4 ms on a C6; mid-fade over three layers, 8 ms on an S3 and 12 ms on a C6. On a C6: `sparkle` about 4 ms, `lightning` about 10 ms, `stripes` 13 ms with hard edges and 17 ms blended and scrolling. Every layer works out every pixel, redoing what's the same for the whole frame: `solid` and `throb` are one color on every pixel; `stripes` sorts its bands for each pixel, and `lightning` replays its burst. Working those out once a frame (a cache inside the effect, which changes no pixel) would cut most of it; a frame could also be worked out a slice at a time over several loops.
+- **Unknown effects** are only noted on Serial; a device should report them, so a page can say so (EFFECTS.md, "Notes from today's firmware").
 - **States from a second page:** a device keeps the last `seq` it applied, from whichever page sent it. A page whose clock is behind sends lower numbers, and is ignored until the device restarts. Pairing stores `seq` per hub, which may be enough.
 - The hub firmware's version scheme, and how a hub reports that it's out of date.

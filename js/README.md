@@ -1,6 +1,6 @@
 # The JavaScript SDK
 
-> **Partly built.** This guide describes the SDK as it will be. Built so far: the message format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, and connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`). Not yet: WebUSB, pairing, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
+> **Partly built.** This guide describes the SDK as it will be. Built so far: the message format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`), and [simulated LED strips](#simulated-leds) with the first effects. Not yet: WebUSB, pairing, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
 
 The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles and props, and other people's (KAUF and Govee bulbs, and whatever plugins add).
 
@@ -218,7 +218,7 @@ new SceneMachine({
 
 | Method | Returns | What it does |
 |---|---|---|
-| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 10; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
+| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 11; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
 | `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to ESP32 boards that can be hubs) and connects to the board picked, if it answers like a hub. Must be called from a click. Only needed once: after that the page reconnects by itself ([Connecting](#connecting)). Rejects with `err.code`: `cancelled`, `busy`, `not-a-hub`, `lost` or `no-usb`. |
 | `disconnect()` | `Promise<void>` | Closes the hub; stops reconnecting until `connect()` again. |
 | `connected` | `boolean` | Whether a hub is connected and answering. |
@@ -446,6 +446,7 @@ A plugin is a class that teaches the SDK one family of devices. The built-in `Sc
 class MyPlugin {
   static id = 'my-family';        // stored in each device record's `plugin`
   static refresh = true;          // false: the SDK won't re-send states to these devices
+  static needsHub = true;         // false: apply() is called with no hub too (hub is then null)
 
   // Finds devices of this family. -> [{ id, kind, board, firmware, pairedElsewhere, data }]
   async discover (hub, { timeoutMs }) {}
@@ -535,6 +536,29 @@ const rgb = hex => ({ r: parseInt(hex.slice(1, 3), 16), g: parseInt(hex.slice(3,
 
 (A flickering Govee flame would be the SDK streaming colors through `hub.udp` about 20 times a second: a later version.)
 
+### Simulated LEDs
+
+`SimulatedLedsPlugin` is a plugin whose devices exist only on the page: LED strips drawn on a canvas. They're devices like any other, in the room's list with names and tags, so one `set()` can reach real strips and simulated ones together, and a page can be built and tried with no hardware at all ([`examples/03-hello-leds/`](../examples/03-hello-leds/)).
+
+```js
+import { SceneMachine, SimulatedLedsPlugin } from './js/index.mjs';
+
+const leds = new SimulatedLedsPlugin();
+const sm = new SceneMachine({ plugins: [leds] });
+sm.loadDevices([
+  { id: 'sim-1', plugin: 'simulated-leds', name: 'candle', type: 'led',
+    tags: ['candle'], data: { pixels: 3 } },
+]);
+leds.show(sm.device('candle'), canvas);   // draws it every frame; returns stop()
+sm.set({ tags: ['candle'] }, { effect: 'flame', fade: 2000 });
+```
+
+- **It draws what a strip shows.** It runs the same effects as the Arduino library, in [`js/effects/`](effects/), from the very message a device would get, and both are checked against the same frames ([`docs/test-vectors/effects.json`](../docs/test-vectors/README.md#effectsjson)). On screen, dim levels are lifted to look as an LED looks to the eye. Still to tune: the colors on screen are fairly far from what a real strip shows (seen beside the candle); the pixels match, but the lift (a gamma of 2.2) and perhaps each color's own strength need fitting by eye, LED against screen.
+- **It needs no hub** (`static needsHub = false`), always confirms, and isn't refreshed.
+- `colors(device, ms)` gives every pixel's color at a moment, and `draw(device, ctx, ms)` draws them once on a canvas: one bar per pixel in a row, or rows of squares for a long strip. They're the shape a simulator for any plugin would take.
+
+Simulated Govee bulbs and other brands could follow the same pattern.
+
 ### The built-in plugin, in short
 
 `SceneMachinePlugin` drives our own devices over ESP-NOW (and serial):
@@ -552,14 +576,20 @@ Built so far are marked ✓; the rest is planned.
 ```
 js/
   README.md                 this guide
-✓ index.mjs                 the one entry point: SceneMachine and SceneMachinePlugin today; other plugins and colors later
+✓ index.mjs                 the one entry point: SceneMachine and the plugins; colors later
   colors.mjs                a starter set of named colors (plain objects)
 ✓ SceneMachine.mjs          the one public class, a thin front for internal/Room.mjs
 ✓ Emitter.mjs               on() / off()
   plugins/
   ✓ SceneMachinePlugin.mjs  our devices, always loaded by SceneMachine.mjs
+  ✓ SimulatedLedsPlugin.mjs LED strips drawn on the page
     KaufPlugin.mjs
     GoveeLanPlugin.mjs
+  effects/
+  ✓ math.mjs                FastLED's 8-bit math, the twin of SceneMachineMath.cpp
+  ✓ effects.mjs             the list of effects and their layers, the twin of SceneMachineEffects.cpp
+  ✓ tools.mjs               reading a state's settings, for every effect
+  ✓ solid.mjs ...           one file for each effect, the twins of arduino/src/effects/
   internal/
   ✓ UsbLink.mjs             finds the hub and stays connected; choose() picks WebSerial (WebUSB later)
   ✓ SerialLink.mjs          one open WebSerial port, as lines in and out
@@ -575,7 +605,8 @@ js/
   ✓ run.mjs                 or from a terminal: node js/tests/run.mjs
   ✓ runner.mjs              the tiny test runner, shaped like QUnit (no dependencies)
   ✓ all.mjs                 the list of test files
-  ✓ message.test.mjs           the shared vectors, round trips and fuzzing
+  ✓ message.test.mjs        the shared vectors, round trips and fuzzing
+  ✓ effects.test.mjs        the shared frames, the math, the simulator
   ✓ fuzz.mjs                seeded random values
   ✓ core.test.mjs           the emitter, sequence numbers, the registry and filters
   ✓ room.test.mjs           set(), the refresh, the public class

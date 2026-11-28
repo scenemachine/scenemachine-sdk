@@ -169,12 +169,12 @@ The SDK reaches the hub over WebSerial or WebUSB, behind one internal interface 
 
 The rule lives in one function (`UsbLink.choose()`), so it can change as real devices are tested, with no change to the API.
 
-**One chooser, never two** (milestone 10, with WebUSB). On a browser with both APIs, `connect()` opens the WebUSB chooser filtered to hubs with our vendor interface. If the user cancels and WebSerial exists, the next `connect()` opens the WebSerial chooser.
+**One chooser, never two** (milestone 11, with WebUSB). On a browser with both APIs, `connect()` opens the WebUSB chooser filtered to hubs with our vendor interface. If the user cancels and WebSerial exists, the next `connect()` opens the WebSerial chooser.
 
 **The rest:**
 
 - **Chooser filters:** one list, covering every kind of hub: Espressif's vendor id `0x303A` (S3, C3, C6), and the USB-to-serial chips on original ESP32 boards (Silicon Labs `0x10C4`, WCH `0x1A86`, FTDI `0x0403`). Later, our own product id for S3 hubs. For WebUSB, the vendor interface's class. The filter only narrows the list: the SDK confirms it's a hub from the hub's own `hub status` reply, and closes anything that doesn't answer like one.
-- **Reconnect** (WebSerial, milestone 4): when the page starts, and when a port is plugged in, the SDK opens each port this browser already has permission for and asks `hub status`. It keeps the first one that answers like a hub and closes the rest. Why open them all? WebSerial can't tell boards apart before opening them: every C3, C6 and S3 on its built-in port reports the same vendor and product ids, and there's no serial number. And the browser may remember boards that aren't hubs at all, like a candle you flashed, or a board on the desk being charged. A plug-in event while a hub is already open is ignored. (WebUSB, in milestone 10, will add its own devices to the same search.)
+- **Reconnect** (WebSerial, milestone 4): when the page starts, and when a port is plugged in, the SDK opens each port this browser already has permission for and asks `hub status`. It keeps the first one that answers like a hub and closes the rest. Why open them all? WebSerial can't tell boards apart before opening them: every C3, C6 and S3 on its built-in port reports the same vendor and product ids, and there's no serial number. And the browser may remember boards that aren't hubs at all, like a candle you flashed, or a board on the desk being charged. A plug-in event while a hub is already open is ignored. (WebUSB, in milestone 11, will add its own devices to the same search.)
 - **Reading:** `decoder.decode(value, { stream: true })`, split on `\n`, drop a trailing `\r`, and keep the unfinished tail for the next chunk.
 - **Ignore everything before the first answer.** After opening, every line that arrives before the hub's answer to the SDK's own `hub status` is old news (below), and is dropped.
 - **Teardown** on disconnect or error: cancel the reader, release both stream locks, close the port. Then fire `hub-changed` with `connected: false` and wait for a replug.
@@ -239,7 +239,7 @@ Tested on a XIAO ESP32-S3 with Chrome on macOS:
 - Early boot logs don't reach the computer.
 - Windows caches device names.
 
-**WebUSB needs one more piece:** on macOS and Windows the operating system claims the serial interface, so WebUSB can list the hub but not open it. The hub firmware needs a second, vendor-specific interface carrying the same lines, plus the Microsoft descriptor so Windows binds it without a driver ([roadmap](../ROADMAP.md), milestone 10).
+**WebUSB needs one more piece:** on macOS and Windows the operating system claims the serial interface, so WebUSB can list the hub but not open it. The hub firmware needs a second, vendor-specific interface carrying the same lines, plus the Microsoft descriptor so Windows binds it without a driver ([roadmap](../ROADMAP.md), milestone 11).
 
 Only S2 and S3 chips have a USB-OTG controller. Other hubs keep their fixed USB name and can't offer WebUSB, and that's fine: they work over WebSerial with everything else ([Hub boards](#hub-boards)).
 
@@ -273,6 +273,72 @@ The page passes the whole name; the SDK adds no prefix of its own, so other proj
 - **Length:** USB allows up to 126 characters in a name; the SDK refuses names over 60 and URLs over 200, to leave room for the operating system's own additions.
 - **Windows caches device names**, so it may show the old name until the hub is removed in Device Manager. macOS reads the new name at once. (Not yet tested on Windows.)
 - A reset (holding the button at power-up, or a reflash) clears all three, as it clears pairing.
+
+## Devices on the hub
+
+> **Design only.** Not on the roadmap yet.
+
+Often the hub sits right where something needs driving: a candle on the desk beside the laptop, a lock by the door the hub is taped to. So a hub sketch could also be one or more devices, with no second board:
+
+```cpp
+#include <SceneMachine.h>
+
+SceneMachineHub hub;
+SceneMachineDevice candle;     // devices that live on the hub itself
+SceneMachineDevice door;
+SceneMachineLeds leds;
+
+const int DOOR_PIN = 5;
+
+
+void setup() {
+  candle.setName("lobby-candle");
+  candle.setType("led");
+  candle.setTags("candle");
+  leds.setPin(4);
+  leds.setPixels(3);
+
+  door.setName("lobby-door");
+  door.setType("relay");
+  pinMode(DOOR_PIN, OUTPUT);
+
+  hub.add(candle);             // before begin(): the hub carries their
+  hub.add(door);               // messages, so they never start a radio
+  hub.begin();
+}
+
+
+void loop() {
+  hub.loop();
+
+  if (candle.newState()) {
+    leds.setState(candle);
+  }
+  leds.draw();
+
+  if (door.newState()) {
+    digitalWrite(DOOR_PIN, door["locked"] ? HIGH : LOW);
+  }
+}
+```
+
+Hub.ino stays as it is: a hub that hosts nothing.
+
+**How it would work:**
+
+- **A device handed to the hub doesn't start its own radio or Serial.** `hub.add(candle)` takes the place of `candle.begin()`. The hub gives it messages directly, and takes its answers (acks, reports, events) back.
+- **Each one gets a made-up MAC,** locally administered, from the hub's own MAC and a number (like `06:xx:xx:xx:xx:01`). The page already knows devices by MAC, so it can't tell a device on the hub from one across the room: its answers arrive as ordinary `espnow` lines from that address, and a request sent to that address (a `got=`, a confirm) stays on the hub, never going out on the air.
+- **Broadcasts are handed over once.** A radio doesn't hear its own broadcasts, so for each `espnow *` request the hub gives the message to its devices as it sends the first of the 5 repeats. They filter by name, type and tags like any device.
+- **The hub still never reads messages.** Its devices are only more listeners; they do the reading.
+
+Why it's worth having: no SDK or page changes, and no change to the message format. The work is in the library: a "carried by the hub" mode in `SceneMachineDevice`, and the hub's list of devices, their MACs, and the hand-over.
+
+**Catches:**
+
+- **Long LED strips share the hub's time.** Sending costs the loop almost nothing (the RMT sends in the background), but working out each frame's colors does: for 1000 pixels, about 1 ms for `solid`, 3 to 4 ms for `flame`, and up to 12 ms mid-fade over three layers on a C6. That's enough to delay the hub's 8 ms repeats now and then. Fine for a candle; a long strip on a hub wants the effects made cheaper first (arduino/README.md, "Open questions").
+- **Serial belongs to the hub.** Its USB port speaks the hub protocol, so devices on the hub stay quiet there: no `# New state` notes, no typed messages.
+- **A few at most.** Each device carries its own send queue and buffers, so perhaps 4 to a hub (`SM_HUB_MAX_DEVICES`).
+- **Pairing and updates.** A device on the hub is already paired with it, which is simpler. A firmware update for it is an update of the hub.
 
 ## Open questions
 
