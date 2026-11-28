@@ -169,7 +169,8 @@ test('registry: records handed out are copies', assert => {
 test('registry: saved() gives only what a page stores', assert => {
   const saved = registry().saved()[0];
   assert.deepEqual(Object.keys(saved),
-    ['id', 'plugin', 'name', 'type', 'tags', 'data']);
+    ['id', 'plugin', 'name', 'type', 'tags', 'nickname', 'settings',
+      'data']);
 });
 
 test('registry: latest states group by seq, replaced per device', assert => {

@@ -1,0 +1,518 @@
+<!doctype html>
+<!-- 04-room-setup: find devices, claim them for a room, and set them up. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room setup</title>
+<link rel="icon" href="../../assets/img/logo.svg" type="image/svg+xml">
+<link rel="icon" href="../../assets/img/favicon.png" type="image/png">
+<link rel="stylesheet" href="../../assets/css/scenemachine.css">
+<style>
+  /* This page only: the device lists, and the settings form. */
+  input[type="text"], input[type="number"], select {
+    font: 16px var(--font);
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  input[type="number"] {
+    width: 100px;
+  }
+  .row {
+    border-top: 1px solid var(--line);
+    padding: 10px 0;
+  }
+  .row:first-of-type {
+    border-top: none;
+  }
+  .row .who {
+    font-weight: 700;
+  }
+  .row .what {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .row button {
+    margin: 6px 8px 0 0;
+  }
+  .warn {
+    color: var(--bad, #c33);
+  }
+  #settings label {
+    display: block;
+    margin: 0 0 10px;
+  }
+  #settings label > span {
+    display: inline-block;
+    min-width: 96px;
+  }
+  #settings input[type="range"] {
+    width: 100%;
+  }
+  #settings .hint {
+    display: block;
+    color: var(--muted);
+    font-size: 14px;
+    margin-left: 96px;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Room setup</h1>
+  <p class="intro">This page finds Scene Machine devices in range and
+    claims them for this hub's room, with no button to press on any of
+    them. It names them, tags them, and sets a strip's length, colors and
+    the rest, which each device keeps. It's a plain page for trying every
+    setting; a friendlier one comes later.</p>
+
+  <section class="intro">
+    <h2>What you need</h2>
+    <ul>
+      <li>A hub on this device's USB (<a href="../01-connect/">try
+        01-connect first</a>).</li>
+      <li>One or more boards running <code>arduino/examples/HelloLeds</code>
+        with a strip on its pin, as the sketch comes. Fresh from flashing,
+        a board has no name but its nickname, made from its MAC, like
+        <code>cheerful-coral-ghost</code>.</li>
+    </ul>
+    <h2>Try this</h2>
+    <ul>
+      <li><strong>Give the room a name,</strong> then press Find devices.
+        Every board in range shows up, in this room or not.</li>
+      <li><strong>Press Blink</strong> to see which board is which, then
+        Add one to the room.</li>
+      <li><strong>Count a strip's pixels:</strong> press Set up, then Show
+        the ends: the first pixel lights green and the last red. Change
+        Pixels until the red one is the strip's last, then Save.</li>
+      <li><strong>Unplug the board and plug it back in.</strong> It comes
+        back with its name and length, and reload this page: it's still in
+        the room, because the board remembers, not the page.</li>
+    </ul>
+    <h2>How it works</h2>
+    <p><code>sm.discover()</code> asks every board in range who it is.
+      <code>sm.identify(found)</code> makes one blink,
+      <code>sm.addDevice(found, { name, tags, pixels })</code> claims it,
+      and <code>sm.updateDevice(name, changes, { keep })</code> changes its
+      settings: shown at once, and kept in the board's flash with
+      <code>keep</code>. A claimed board takes orders only from this hub,
+      so the room next door can't drive it by mistake.</p>
+  </section>
+
+  <section class="card">
+    <p id="hub" class="status wait">Looking for a hub...</p>
+    <button id="connect" class="primary" hidden>Connect</button>
+    <form id="room-form" hidden>
+      <label>This hub's room
+        <input id="room" type="text" placeholder="basement" autocomplete="off"
+          spellcheck="false">
+      </label>
+      <button type="submit">Save</button>
+      <p class="muted">Letters, digits, <code>.</code>, <code>_</code> and
+        <code>-</code>. Each board it claims keeps this name, so another
+        room's page can say whose it is.</p>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>In this room</h2>
+    <div id="mine"><p class="muted">No devices yet.</p></div>
+  </section>
+
+  <section class="card">
+    <h2>Find devices</h2>
+    <button id="scan" class="primary" disabled>Find devices</button>
+    <button id="take-all" hidden></button>
+    <div id="found"></div>
+  </section>
+
+  <section class="card" id="settings" hidden>
+    <h2 id="settings-title">Set up</h2>
+    <form id="settings-form">
+      <label><span>Name</span> <input id="s-name" type="text"
+        spellcheck="false"></label>
+      <label><span>Tags</span> <input id="s-tags" type="text"
+        spellcheck="false" placeholder="over, odd">
+        <span class="hint">Separated by commas.</span></label>
+      <label><span>Pixels</span> <input id="s-pixels" type="number" min="1"
+        max="2000">
+        <input id="s-pixels-range" type="range" min="1" max="1000"></label>
+      <label><span>Color order</span> <select id="s-order">
+        <option>grb</option><option>rgb</option><option>brg</option>
+        <option>rbg</option><option>gbr</option><option>bgr</option>
+      </select>
+        <span class="hint">If red shows as green, try another.</span></label>
+      <label><span>Power limit</span> <input id="s-power" type="number"
+        min="0" step="500"> mA
+        <span class="hint">0 for none. For a strip on its own supply, a
+          little under it: 12000 for 15 A.</span></label>
+      <label><span>Reversed</span> <input id="s-reversed" type="checkbox">
+        <span class="hint">For a strip installed from the other end.</span>
+      </label>
+      <label><span>Window</span> from <input id="s-start" type="number"
+        min="0"> of <input id="s-total" type="number" min="0">
+        <span class="hint">For one strip of several making a longer one:
+          where this one starts, and the whole length. 0 of 0 if it's on
+          its own.</span></label>
+      <div id="s-others"></div>
+      <p>
+        <label style="display:inline"><input id="live" type="checkbox"
+          checked> Show changes on the device as I make them</label>
+      </p>
+      <p>
+        <button id="ends" type="button">Show the ends</button>
+        <button id="blink-one" type="button">Blink</button>
+      </p>
+      <p>
+        <button type="submit" class="primary">Save</button>
+        <button id="cancel" type="button">Cancel</button>
+        <button id="remove" type="button">Remove from the room</button>
+      </p>
+    </form>
+  </section>
+
+  <p id="said" class="muted"></p>
+</main>
+
+<script type="module">
+import { SceneMachine } from '../../js/index.mjs';
+
+const $ = id => document.getElementById(id);
+const sm = new SceneMachine();
+
+// The settings this page knows, with a control each; any other a device
+// has gets a text box.
+const KNOWN = ['pixels', 'order', 'power', 'reversed', 'window'];
+
+let found = [];         // what the last search found
+let editing = null;     // the device being set up: its record when opened
+let liveTimer = null;
+
+
+// Says what happened, under everything.
+function say (text) {
+  $('said').textContent = text;
+}
+
+
+// The hub: connected or not, and its room.
+sm.on('hub-changed', ({ connected, hub }) => {
+  if (connected) {
+    $('hub').textContent = 'Hub connected';
+    $('hub').className = 'status good';
+    $('room').value = hub.room ?? '';
+  } else {
+    $('hub').textContent = 'No hub yet';
+    $('hub').className = 'status bad';
+  }
+  $('connect').hidden = connected || !SceneMachine.support().usb;
+  $('room-form').hidden = !connected;
+  $('scan').disabled = !connected;
+});
+$('connect').onclick = () => sm.connect().catch(error => {
+  if (error.code !== 'cancelled') say(error.message);
+});
+
+$('room-form').onsubmit = async event => {
+  event.preventDefault();
+  try {
+    await sm.setHubIdentity({ room: $('room').value.trim() });
+    say(`This hub's room is now "${sm.hub.room}".`);
+  } catch (error) {
+    say(error.message);
+  }
+};
+
+
+// The room's devices, as they tell it.
+sm.on('devices-changed', showMine);
+
+function showMine () {
+  const mine = sm.devices.filter(d => d.plugin === 'scenemachine');
+  $('mine').replaceChildren();
+  if (mine.length === 0) {
+    $('mine').innerHTML = '<p class="muted">No devices yet.</p>';
+    return;
+  }
+  for (const device of mine) {
+    const row = makeRow(device.name, describe(device));
+    addButton(row, 'Blink', () => sm.identify(device));
+    addButton(row, 'Set up', () => openSettings(device.name));
+    $('mine').append(row);
+  }
+}
+
+
+// One line about a device: its nickname, tags and length.
+function describe (device) {
+  const parts = [];
+  if (device.nickname && device.nickname !== device.name) {
+    parts.push(device.nickname);
+  }
+  if (device.type) parts.push(device.type);
+  if (device.tags.length > 0) parts.push(`tags ${device.tags.join(', ')}`);
+  if (device.settings.pixels !== undefined) {
+    parts.push(`${device.settings.pixels} pixels`);
+  }
+  return parts.join(' · ');
+}
+
+
+function makeRow (title, details) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.textContent = title;
+  const what = document.createElement('div');
+  what.className = 'what';
+  what.textContent = details;
+  row.append(who, what);
+  return row;
+}
+
+
+function addButton (row, label, onclick, primary = false) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  if (primary) button.className = 'primary';
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      await onclick(button);
+    } catch (error) {
+      say(error.message);
+    }
+    button.disabled = false;
+  };
+  row.append(button);
+  return button;
+}
+
+
+// Finding devices: every one in range, in this room or not.
+$('scan').onclick = async () => {
+  $('scan').disabled = true;
+  say('Asking who\'s there...');
+  try {
+    found = await sm.discover();
+    say(`${found.length} found.`);
+  } catch (error) {
+    say(error.message);
+  }
+  $('scan').disabled = false;
+  showFound();
+};
+
+function showFound () {
+  $('found').replaceChildren();
+  const others = found.filter(f => f.paired !== 'here');
+  for (const one of others) {
+    let status;
+    if (one.paired === 'other') {
+      let room = one.room;
+      if (!room) room = 'no name';
+      status = `in another room (${room})`;
+    } else {
+      status = 'in no room yet';
+    }
+    const row = makeRow(one.name, `${one.nickname} · ${one.type} · ` +
+      `${one.board} · ${status}`);
+    if (one.paired === 'other') {
+      row.querySelector('.what').classList.add('warn');
+    }
+    addButton(row, 'Blink', () => sm.identify(one));
+    let label = 'Add';
+    if (one.paired === 'other') label = 'Take it';
+    addButton(row, label, async button => {
+      if (one.paired === 'other' && !button.dataset.sure) {
+        button.dataset.sure = '1';
+        button.textContent = `Yes, take it from ${one.room}`;
+        return;
+      }
+      await sm.addDevice(one);
+      found = found.filter(f => f.id !== one.id);
+      showFound();
+      say(`${one.name} is in this room now.`);
+    }, true);
+    $('found').append(row);
+  }
+
+  // A hub swapped for a new one: its old devices say this room's name.
+  const room = sm.hub?.room;
+  const orphans = others.filter(f => f.paired === 'other' && room &&
+    f.room === room);
+  $('take-all').hidden = orphans.length < 2;
+  $('take-all').textContent = `Take all ${orphans.length} from ${room}`;
+  $('take-all').onclick = async () => {
+    for (const one of orphans) await sm.addDevice(one);
+    found = found.filter(f => !orphans.includes(f));
+    showFound();
+    say(`${orphans.length} devices are in this room now.`);
+  };
+}
+
+
+// Setting one up: every setting, shown as it's changed if live is on, and
+// kept on Save.
+function openSettings (name) {
+  editing = sm.device(name);
+  const s = editing.settings;
+  $('settings').hidden = false;
+  $('settings-title').textContent = `Set up ${name}`;
+  $('s-name').value = editing.name;
+  $('s-tags').value = editing.tags.join(', ');
+  $('s-pixels').value = s.pixels ?? 1;
+  $('s-pixels-range').value = s.pixels ?? 1;
+  $('s-order').value = s.order ?? 'grb';
+  $('s-power').value = s.power ?? 0;
+  $('s-reversed').checked = s.reversed === 1;
+  let span = [0, 0];
+  if (Array.isArray(s.window)) span = s.window;
+  $('s-start').value = span[0];
+  $('s-total').value = span[1];
+  $('s-others').replaceChildren();
+  for (const [key, value] of Object.entries(s)) {
+    if (KNOWN.includes(key)) continue;
+    const label = document.createElement('label');
+    label.innerHTML = `<span></span> <input type="text" spellcheck="false">`;
+    label.querySelector('span').textContent = key;
+    const input = label.querySelector('input');
+    input.dataset.key = key;
+    input.value = [value].flat().join(',');
+    $('s-others').append(label);
+  }
+  $('settings').scrollIntoView({ behavior: 'smooth' });
+}
+
+
+// What the form says now, as changes for updateDevice.
+function formChanges () {
+  const changes = {
+    name: $('s-name').value.trim(),
+    tags: $('s-tags').value.split(',').map(t => t.trim()).filter(Boolean),
+    pixels: Number($('s-pixels').value),
+    order: $('s-order').value,
+    power: Number($('s-power').value),
+    reversed: $('s-reversed').checked,
+  };
+  const total = Number($('s-total').value);
+  if (total > 0) {
+    changes.window = [Number($('s-start').value), total];
+  } else {
+    changes.window = 0;
+  }
+  for (const input of $('s-others').querySelectorAll('input')) {
+    const parts = input.value.split(',').map(p => p.trim()).filter(Boolean);
+    const numbers = parts.map(toNumberIfOne);
+    if (numbers.length === 1) {
+      changes[input.dataset.key] = numbers[0];
+    } else if (numbers.length > 1) {
+      changes[input.dataset.key] = numbers;
+    }
+  }
+  return changes;
+}
+
+
+// A number typed as text becomes a number; anything else stays a word.
+function toNumberIfOne (text) {
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
+  return text;
+}
+
+
+// The name is only changed on Save, so the device keeps one name while
+// it's being tried out.
+function tryOut () {
+  if (!editing || !$('live').checked) return;
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(async () => {
+    const { name, ...changes } = formChanges();
+    try {
+      await sm.updateDevice(editing.name, changes, { keep: false });
+      if (showingEnds) showEnds();
+    } catch (error) {
+      say(error.message);
+    }
+  }, 150);
+}
+
+$('s-pixels-range').oninput = () => {
+  $('s-pixels').value = $('s-pixels-range').value;
+  tryOut();
+};
+$('s-pixels').oninput = () => {
+  $('s-pixels-range').value = $('s-pixels').value;
+  tryOut();
+};
+for (const id of ['s-tags', 's-order', 's-power', 's-reversed', 's-start',
+  's-total']) {
+  $(id).oninput = tryOut;
+}
+
+
+// The first pixel green, the last red, and the rest dim: for counting.
+let showingEnds = false;
+
+function showEnds () {
+  showingEnds = true;
+  const last = Number($('s-pixels').value) - 1;
+  sm.set({ name: editing.name }, {
+    effect: 'stripes',
+    colors: ['#00ff00', '#101010', '#ff0000'],
+    starts: [0, 1, Math.max(last, 1)],
+  });
+}
+
+$('ends').onclick = showEnds;
+$('blink-one').onclick = () => sm.identify(editing).catch(e => say(e.message));
+
+$('settings-form').onsubmit = async event => {
+  event.preventDefault();
+  try {
+    const device = await sm.updateDevice(editing.name, formChanges());
+    say(`Saved ${device.name}.`);
+    closeSettings();
+  } catch (error) {
+    say(error.message);
+  }
+};
+
+// Cancel puts back what it had when the form opened, shown but not kept,
+// as it was.
+$('cancel').onclick = async () => {
+  try {
+    const { settings } = editing;
+    await sm.updateDevice(editing.name, settings, { keep: false });
+  } catch (error) {
+    say(error.message);
+  }
+  closeSettings();
+};
+
+$('remove').onclick = async () => {
+  try {
+    await sm.removeDevice(editing.name);
+    say(`${editing.name} is in no room now.`);
+  } catch (error) {
+    say(error.message);
+  }
+  closeSettings();
+};
+
+function closeSettings () {
+  if (showingEnds) sm.set({ name: editing.name }, { effect: 'off' });
+  showingEnds = false;
+  editing = null;
+  $('settings').hidden = true;
+}
+
+
+sm.on('error', ({ error, context }) => say(`${error.message} (${context})`));
+</script>
+</body>
+</html>

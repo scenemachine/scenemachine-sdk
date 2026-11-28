@@ -10,7 +10,7 @@
  *   const leds = new SimulatedLedsPlugin();
  *   const sm = new SceneMachine({ plugins: [leds] });
  *   sm.loadDevices([{ id: 'sim-1', plugin: 'simulated-leds',
- *     name: 'candle', type: 'led', data: { pixels: 3 } }]);
+ *     name: 'candle', type: 'led', settings: { pixels: 3 } }]);
  *   sm.set({ name: 'candle' }, { effect: 'flame' });
  *   leds.show(sm.device('candle'), canvas);   // draws it, every frame
  *
@@ -22,10 +22,19 @@
  * And why doesn't it need a hub? It sends nothing anywhere, so it says
  * static needsHub = false, and the SDK hands it every state even with no
  * hub plugged in.
+ *
+ * Its settings are a real strip's (SceneMachineLeds.h): pixels, reversed
+ * and window, in the record's settings, and sm.updateDevice() changes them
+ * the same way. It blinks for sm.identify() too. (order and power are
+ * taken and kept, but change nothing on a screen.)
  */
 
 import { toMessage } from '../internal/message.mjs';
 import { Layers } from '../effects/effects.mjs';
+
+// How long a blink lasts, and each flash of it, as on a real strip.
+const BLINK_MS = 3000;
+const BLINK_FLASH_MS = 250;
 
 // How the screen shows an LED's level: LEDs look brighter to the eye than
 // the same number on a screen, so draw() lifts the dim end to match.
@@ -41,6 +50,7 @@ export class SimulatedLedsPlugin {
 
   #now;
   #strips = new Map();   // device id -> its Layers
+  #blinks = new Map();   // device id -> when its blink ends
 
   /**
    * @param {object} [options]
@@ -73,6 +83,50 @@ export class SimulatedLedsPlugin {
     return { confirmed: devices.map(d => d.id) };
   }
 
+  /**
+   * Makes a strip blink white for a few seconds.
+   *
+   * @param {null} hub unused
+   * @param {object} device
+   */
+  async identify (hub, device) {
+    this.#blinks.set(device.id, this.time() + BLINK_MS);
+  }
+
+  /**
+   * Changes a strip's name, tags or settings. A simulated strip keeps
+   * nothing itself: its record is everything there is, so keep changes
+   * nothing.
+   *
+   * @param {null} hub unused
+   * @param {object} device
+   * @param {object} changes { name, tags, ...settings }
+   * @param {{clear?: string[]}} options
+   * @returns {Promise<object>} the strip as it now is, paired here
+   */
+  async configure (hub, device, changes, { clear = [] } = {}) {
+    const { name = device.name, tags = device.tags, ...settings } = changes;
+    return {
+      ...device,
+      name,
+      tags: clear.includes('tags') ? [] : [tags].flat(),
+      settings: { ...device.settings, ...settings },
+      paired: 'here',
+    };
+  }
+
+  /**
+   * Takes a strip out of the room.
+   *
+   * @param {null} hub unused
+   * @param {object} device
+   * @returns {Promise<object>}
+   */
+  async unpair (hub, device) {
+    this.#strips.delete(device.id);
+    return { ...device, paired: 'none' };
+  }
+
   // The simulator's clock: milliseconds, wrapping like a board's millis().
   time () {
     return Math.floor(this.#now()) >>> 0;
@@ -89,7 +143,19 @@ export class SimulatedLedsPlugin {
     const layers = this.#layersFor(device);
     const out = [];
     const count = pixelCount(device);
-    for (let i = 0; i < count; i++) out.push(layers.draw(ms, i, count));
+    const { reversed, start, total } = placing(device, count);
+    const blinkEnds = this.#blinks.get(device.id);
+    const blinking = blinkEnds !== undefined && ms < blinkEnds;
+    const lit = blinking && Math.floor(ms / BLINK_FLASH_MS) % 2 === 0;
+    for (let i = 0; i < count; i++) {
+      if (blinking) {
+        const level = lit ? 255 : 0;
+        out.push({ r: level, g: level, b: level });
+        continue;
+      }
+      const place = start + (reversed ? count - 1 - i : i);
+      out.push(layers.draw(ms, place, total));
+    }
     return out;
   }
 
@@ -145,10 +211,30 @@ export class SimulatedLedsPlugin {
 }
 
 
-// How many pixels a device record says it has: data.pixels, or 1.
+// How many pixels a device record says it has: settings.pixels, or 1.
 function pixelCount (device) {
-  const n = device.data?.pixels;
+  const n = device.settings?.pixels;
   return Number.isInteger(n) && n > 0 ? n : 1;
+}
+
+
+/**
+ * Where a strip's pixels are, to the effects, as SceneMachineLeds works it
+ * out: counted from the other end if reversed, and from the window's start
+ * in a longer strip.
+ *
+ * @returns {{reversed: boolean, start: number, total: number}}
+ */
+function placing (device, count) {
+  const { reversed, window } = device.settings ?? {};
+  const [start, total] = Array.isArray(window) ? window : [0, 0];
+  const windowed = Number.isInteger(start) && Number.isInteger(total) &&
+    start >= 0 && total > 0 && start < total;
+  return {
+    reversed: reversed === true || reversed === 1,
+    start: windowed ? start : 0,
+    total: windowed ? total : count,
+  };
 }
 
 

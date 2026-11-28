@@ -57,6 +57,7 @@ export class SceneMachine {
       clock,
       plugins: [new SceneMachinePlugin(), ...plugins],
       refreshMs,
+      discoverOnConnect: true,
     });
     this.#usb.start();   // reconnects to a hub this page has used before
   }
@@ -230,14 +231,130 @@ export class SceneMachine {
   disconnect () {
     return this.#usb.disconnect();
   }
-  async setHubIdentity () { throw notYet('setHubIdentity', 6); }
-  async discover () { throw notYet('discover', 6); }
-  async identify () { throw notYet('identify', 6); }
-  async addDevice () { throw notYet('addDevice', 6); }
-  async updateDevice () { throw notYet('updateDevice', 6); }
-  async removeDevice () { throw notYet('removeDevice', 6); }
-  async checkFirmware () { throw notYet('checkFirmware', 8); }
-  async updateFirmware () { throw notYet('updateFirmware', 8); }
+
+  /**
+   * Names the hub after its room. The room is kept on the hub, and given
+   * to every device paired through it. A USB name and landing page (name,
+   * url) need a USB-OTG hub, which isn't built yet (docs/HUB.md), so for
+   * now they come back in unsupported.
+   *
+   * @example
+   * await sm.setHubIdentity({ room: 'choshu-north' });
+   *
+   * @param {{room?: string, name?: string, url?: string}} identity
+   * @returns {Promise<{hub: object, unsupported: string[]}>}
+   * @throws {TypeError} a room that isn't a name (letters, digits, . _ -)
+   * @throws {RangeError} code 'too-long': a room over 32 characters, a
+   *   name over 60 or a URL over 200
+   */
+  async setHubIdentity ({ room, name, url } = {}) {
+    const limits = { room: 32, name: 60, url: 200 };
+    for (const [key, value] of Object.entries({ room, name, url })) {
+      if (value === undefined) continue;
+      if (typeof value !== 'string') {
+        throw new TypeError(`The hub's ${key} must be a string`);
+      }
+      if (value.length > limits[key]) {
+        const error = new RangeError(`The hub's ${key} is over ` +
+          `${limits[key]} characters`);
+        error.code = 'too-long';
+        throw error;
+      }
+    }
+    if (room !== undefined && room !== '' && !/^[A-Za-z0-9._-]+$/.test(room)) {
+      throw new TypeError('A room is letters, digits, ".", "_" and "-"');
+    }
+    const unsupported = [];
+    if (room !== undefined) await this.#hub.command(`room=${room}`);
+    for (const [key, value] of Object.entries({ name, url })) {
+      if (value === undefined) continue;
+      try {
+        await this.#hub.command(`${key}=${value}`);
+      } catch (error) {
+        if (error.hubError !== 'unsupported') throw error;
+        unsupported.push(key);
+      }
+    }
+    return { hub: this.hub, unsupported };
+  }
+
+  /**
+   * Finds our devices in range, in this room or another or none, so a
+   * setup page can list them. Ones paired with this hub join sm.devices.
+   * The SDK asks by itself whenever a hub connects.
+   *
+   * @example
+   * const found = await sm.discover();
+   * const newOnes = found.filter(f => f.paired !== 'here');
+   *
+   * @param {{timeoutMs?: number}} [options] how long to listen, default
+   *   1500
+   * @returns {Promise<object[]>} { id, plugin, nickname, name, type, tags,
+   *   settings, board, firmware, paired: 'here' | 'other' | 'none', room }
+   */
+  discover (options) {
+    return this.#room.discover(options);
+  }
+
+  /**
+   * Makes a device blink for a few seconds, so a person can see which one
+   * it is. Works for a device found but not added yet, too.
+   *
+   * @param {object} device a record (sm.device(name)) or a found device
+   * @returns {Promise<void>}
+   */
+  identify (device) {
+    return this.#room.identify(device);
+  }
+
+  /**
+   * Claims a found device for this room: it obeys only this hub from now
+   * on, and keeps the name, tags and settings given. A device from another
+   * room (found.paired is 'other') is taken too, so ask first.
+   *
+   * @example
+   * await sm.addDevice(found, { name: 'ceiling', tags: ['over'],
+   *   pixels: 371 });
+   *
+   * @param {object} found
+   * @param {object} [changes] { name, tags, ...settings }
+   * @returns {Promise<object>} its record
+   */
+  addDevice (found, changes) {
+    return this.#room.addDevice(found, changes);
+  }
+
+  /**
+   * Changes a device's name, tags or settings (a strip's pixels, order,
+   * power, reversed, window). With { keep: false } they show at once but
+   * aren't kept, for trying a change out; a later call with keep (the
+   * default) keeps them.
+   *
+   * @example
+   * await sm.updateDevice('ceiling', { pixels: 360 }, { keep: false });
+   * await sm.updateDevice('ceiling', {});   // keep what's showing
+   *
+   * @param {string} name
+   * @param {object} changes
+   * @param {{keep?: boolean}} [options]
+   * @returns {Promise<object>} its record
+   */
+  updateDevice (name, changes, options) {
+    return this.#room.updateDevice(name, changes, options);
+  }
+
+  /**
+   * Lets a device go from the room. Its settings go back to its sketch's.
+   *
+   * @param {string} name
+   * @returns {Promise<void>}
+   */
+  removeDevice (name) {
+    return this.#room.removeDevice(name);
+  }
+
+  async checkFirmware () { throw notYet('checkFirmware', 10); }
+  async updateFirmware () { throw notYet('updateFirmware', 10); }
 
   // Fires "hub-changed", once per real change. A hub that restarted counts
   // as a change even if nothing else did.

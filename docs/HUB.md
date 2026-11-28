@@ -50,16 +50,17 @@ The network pipes need the hub on Wi-Fi. Without it they answer with `no-lan`, a
 
 The browser and the hub exchange lines over USB. Requests go down as plain text, one line each, so you can drive a hub by hand from the Arduino Serial Monitor (115200 baud, newline). Everything coming back is one JSON line per event.
 
-> **Built so far** (milestone 3): `hub status` and the `espnow` pipe. The other pipes, and the `hub` requests for its identity, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
+> **Built so far:** `hub status`, `hub room=` (milestone 7) and the `espnow` pipe. The other pipes, and the hub's USB name and landing page, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
 
 ```
 → hub id=1 status
 → espnow id=2 * seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200
 → espnow id=3 02:00:00:00:00:01 seq=1043&toName=vault-lock&ack=1&locked=0
+→ hub id=4 room=choshu-north
 
 ← {"ev":"hub","id":1,"kind":"hub","protocol":1,"firmware":"0.1.0","chip":"esp32s3",
-    "usb":"jtag","mac":"02:00:00:00:00:0A","channel":1,"queue":8,"radio":true,
-    "dropped":0,"uptime":81234}
+    "usb":"jtag","mac":"02:00:00:00:00:0A","channel":1,"queue":8,"room":"",
+    "radio":true,"dropped":0,"uptime":81234}
 ← {"ev":"sent","id":3,"ok":true}
 ← {"ev":"sent","id":2}
 ← {"ev":"espnow","from":"02:00:00:00:00:01","rssi":-71,"message":"ack=1043&name=vault-lock"}
@@ -68,7 +69,6 @@ later:
 → udp id=4 192.168.1.40:4003 {"msg":{"cmd":"turn","data":{"value":1}}}
 → http id=5 GET http://192.168.1.50/sm/status
 → hub id=6 name=Scene Machine - Choshu North
-→ hub id=7 room=choshu-north
 → hub id=8 url=https://scenemachine.app/r/choshu-north
 → hub id=9 restart-usb
 ← {"ev":"http","id":5,"status":200,"body":"{...}"}
@@ -78,7 +78,7 @@ later:
 
 - **A request is `<pipe> id=<n> <the rest>`.** The pipe says what it's for: `hub` for the hub itself, `espnow` for the radio. The id is a whole number of up to 12 digits, chosen by the SDK. It's separate from any `seq` in the message, because the hub never reads messages, a confirmed state resends the same `seq` many times, and `got=` messages and the other pipes have no `seq` at all. A request typed by hand may leave the id out; its answer then has none either.
 - **`espnow` takes an address and a message.** `*` broadcasts; a MAC (`AA:BB:CC:DD:EE:FF`, either case) sends to one device. Everything after the address's space is the message ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)), passed on untouched: the hub never parses messages. It checks only what the radio needs: 1 to 250 bytes, and no control characters.
-- **`hub` requests are for the hub itself.** Today: `status`. Later, `name`, `room` and `url` are saved in its flash and take effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)). Unlike messages, their values may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio.
+- **`hub` requests are for the hub itself.** Today: `status`, and `room=<room>`, which saves the hub's room in its flash and answers with the report. Later, `name` and `url`, saved too and taking effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)); until then they're answered with `unsupported`. Unlike messages, a name and URL may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio. A room does go over the radio, to devices being paired, so it follows the rule for names: letters, digits, `.`, `_` and `-`, at most 32.
 - **Lines end with a newline.** A carriage return is ignored, and so is a blank line.
 
 ### One answer for every request
@@ -89,7 +89,7 @@ Every request gets exactly one answer, carrying its id, once it's done:
 |---|---|
 | a broadcast | `{"ev":"sent","id":2}` after its 5th copy. No `ok`: nothing acks a broadcast. |
 | a unicast | `{"ev":"sent","id":3,"ok":true}` once the device's radio acked it, or `"ok":false` if it never did (the radio retries by itself first). |
-| `hub status` | the report (below), with the id |
+| `hub status`, `hub room=` | the report (below), with the id |
 | anything that can't be done | `{"ev":"error","id":4,"error":"bad address"}` |
 
 The errors are:
@@ -102,6 +102,8 @@ The errors are:
 - `no radio`
 - `queue full`
 - `radio refused`
+- `bad room`: a character a room can't have
+- `unsupported`: `name` and `url`, until the hub's USB-OTG firmware
 - `bad id`, answered without an id, since the id is what was wrong
 
 **Why one answer each?** So the SDK always knows how busy the hub is. The hub holds `queue` requests at a time (8 today, and it says so in its report). The SDK counts its unanswered requests and waits while that count is full, so the hub's queue never overflows and nothing is lost on the way. An earlier design had the hub announce `ready` and `queue full`, but by the time the SDK heard "full" it could already have sent more. `queue full` survives only as an error, for a request that broke the rule.
@@ -134,13 +136,14 @@ The hub describes itself in one `hub` event:
 | `chip` | `esp32s3` | the chip family: `esp32s3`, `esp32c3`, `esp32c6`, `esp32`, ... |
 | `usb` | `jtag` | how it reaches USB: `otg`, `jtag` or `bridge` ([Hub boards](#hub-boards)) |
 | `mac` | `02:00:00:00:00:0A` | its radio's MAC; devices store it when paired |
-| `channel` | `1` | its radio channel, fixed at 1 until setup picks one ([roadmap](../ROADMAP.md), milestone 7) |
+| `channel` | `1` | its radio channel, fixed at 1 until the hub joins a venue's Wi-Fi, which decides it ([roadmap](../ROADMAP.md), milestone 9) |
 | `queue` | `8` | how many requests it holds at a time: the SDK's limit for unanswered requests |
+| `room` | `choshu-north` | the room it belongs to, set by the page (`hub room=`), or `""` |
 | `radio` | `true` | whether the radio started |
 | `dropped` | `0` | packets heard but dropped because the ring was full |
 | `uptime` | `81234` | milliseconds since the hub started; if it goes down, the hub restarted |
 
-Later, `name`, `room` and `url` join them ([The hub's identity](#the-hubs-identity)).
+Later, `name` and `url` join them ([The hub's identity](#the-hubs-identity)).
 
 **When it's sent:** when the hub starts; in answer to `hub status`; and, on chips with a built-in USB port (S3, C3, C6), when it sees a computer plug in.
 
@@ -245,7 +248,7 @@ Only S2 and S3 chips have a USB-OTG controller. Other hubs keep their fixed USB 
 
 ## The hub's identity
 
-Because the name comes from flash, setup can **name the hub after its room**. The hub stores three things:
+Because the name comes from flash, setup can **name the hub after its room**. The hub stores three things. **Built so far: `room`**, on every hub; the name and landing page need the hub's firmware to run its USB-OTG port, which isn't built yet, so the SDK reports them as unsupported.
 
 | | Example | Used for |
 |---|---|---|
@@ -258,6 +261,7 @@ What that gives a room:
 - **The right hub, by name.** The WebSerial chooser shows "Scene Machine - Choshu North (cu.usbmodem...)", the WebUSB chooser just "Scene Machine - Choshu North". A desk with several hubs on it sorts itself out.
 - **Plugging in opens the room.** Chrome's notification reads "Scene Machine - Choshu North detected", and clicking it opens that room's page, not a home page.
 - **A guard against the wrong hub.** If Gaming Room's hub is plugged in where Choshu North is expected, the SDK knows before anything is sent ([JS SDK](../js/README.md#the-hubs-identity)).
+- **Devices know whose they are.** A device paired through the hub keeps its room's name, so another room's setup page can say "This belongs to choshu-north", and a replacement hub given the same room can take back all its devices at once ([ARCHITECTURE.md](ARCHITECTURE.md#hub-pairing-and-updates), decision 12).
 
 How it's set, from the page (`sm.setHubIdentity()`):
 
@@ -272,7 +276,7 @@ The page passes the whole name; the SDK adds no prefix of its own, so other proj
 - **The name and landing page need an S2 or S3 hub.** Other hubs store `room` but report `name` and `url` as unsupported, and `setHubIdentity()` resolves saying so (`hub.usb` is not `otg`), so the page can explain why the chooser still shows the chip's own name. The room check works on every hub, because the SDK reads it from the hub's report, not from USB.
 - **Length:** USB allows up to 126 characters in a name; the SDK refuses names over 60 and URLs over 200, to leave room for the operating system's own additions.
 - **Windows caches device names**, so it may show the old name until the hub is removed in Device Manager. macOS reads the new name at once. (Not yet tested on Windows.)
-- A reset (holding the button at power-up, or a reflash) clears all three, as it clears pairing.
+- All three stay in flash through a power cut and a reflash, as a device's pairing does.
 
 ## Devices on the hub
 

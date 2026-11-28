@@ -1,6 +1,6 @@
 # The JavaScript SDK
 
-> **Partly built.** This guide describes the SDK as it will be. Built so far: the message format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`), and [simulated LED strips](#simulated-leds) with the first effects. Not yet: WebUSB, pairing, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
+> **Partly built.** This guide describes the SDK as it will be. Built so far: the message format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`), [simulated LED strips](#simulated-leds) with every effect, and [setting up a room](#walk-through-setting-up-a-room): finding devices, blinking, pairing and settings, and the hub's room. Not yet: WebUSB, the hub's USB name, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
 
 The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles and props, and other people's (KAUF and Govee bulbs, and whatever plugins add).
 
@@ -109,9 +109,9 @@ The **hub** is the board on USB. It reaches **devices** by ESP-NOW radio (ours),
 
 Every device has a **record**: who it is (`id`, `plugin`), what you call it (`name`, `type`, `tags`), and what it reported (firmware, signal). See [The device record](#the-device-record).
 
-**A device keeps its own name, type and tags.** `addDevice()` stores them on the device itself, in flash, along with its hub's id. Every state then goes out as one broadcast addressed by name, type or tags, and each device decides for itself whether it's meant: a strip tagged `odd` acts on "strips tagged odd" and ignores the rest. So there are two copies: your saved list, the record of the room, and each device's own, which does the filtering.
+**A device keeps its own name, tags and settings.** `addDevice()` stores them on the device itself, in flash, along with its hub's MAC, and the device obeys only that hub from then on. Every state then goes out as one broadcast addressed by name, type or tags, and each device decides for itself whether it's meant: a strip tagged `odd` acts on "strips tagged odd" and ignores the rest.
 
-The SDK keeps them in step. Whenever a device reports in, the SDK compares what it holds with the saved record. If they differ (the device was reset or reflashed and forgot, or was renamed while it was off), the SDK sends it the saved name, type and tags again, and fires `device-changed`. The saved list always wins, so a page never has to fix a device by hand.
+**So the devices are the record of the room.** When a hub connects, the SDK asks who's there, and the devices paired with that hub join `sm.devices`, as they describe themselves; `devices-changed` fires. A page doesn't have to save anything for our own devices. (Other brands' bulbs can't keep anything, so with their plugins, in milestone 9, a page will save their records and load them with `loadDevices()`. Simulated strips are loaded that way today.)
 
 ### State, not commands
 
@@ -122,7 +122,6 @@ You never tell a device to *do* something. You tell it what it should *be*, as a
 { effect: 'solid', color: '#000000', fade: 2000 }              // fade to black over 2 s
 { on: true }                                                   // a fog machine
 { locked: false }                                              // a maglock
-{ blink: true }                                                // "here I am"
 { color: '2700K', brightness: 0.5 }                            // warm white, half bright
 ```
 
@@ -222,19 +221,19 @@ new SceneMachine({
 | `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to ESP32 boards that can be hubs) and connects to the board picked, if it answers like a hub. Must be called from a click. Only needed once: after that the page reconnects by itself ([Connecting](#connecting)). Rejects with `err.code`: `cancelled`, `busy`, `not-a-hub`, `lost` or `no-usb`. |
 | `disconnect()` | `Promise<void>` | Closes the hub; stops reconnecting until `connect()` again. |
 | `connected` | `boolean` | Whether a hub is connected and answering. |
-| `hub` | `object \| null` | The hub's own report ([HUB.md, "The report"](../docs/HUB.md#the-report)): `{ kind, protocol, firmware, chip, usb, mac, channel, queue, ... }`, plus `via`, the USB API in use. `usb` is how the board connects (`otg`, `jtag` or `bridge`), which decides what it can do ([HUB.md](../docs/HUB.md#hub-boards)). `null` while no hub is connected. |
+| `hub` | `object \| null` | The hub's own report ([HUB.md, "The report"](../docs/HUB.md#the-report)): `{ kind, protocol, firmware, chip, usb, mac, channel, queue, room, ... }`, plus `via`, the USB API in use. `usb` is how the board connects (`otg`, `jtag` or `bridge`), which decides what it can do ([HUB.md](../docs/HUB.md#hub-boards)). `null` while no hub is connected. |
 | `problem` | `string \| null` | Why there's no hub, as a code ([Connecting](#connecting)); `null` while one is connected. |
-| `setHubIdentity({ name, room, url })` | `Promise<object>` | Names the hub after its room: its room id on every hub, and on S2 and S3 hubs its USB name and plug-in landing page too. The hub restarts its USB and the SDK reconnects; resolves with the new `hub` (on other hubs, with `name` and `url` reported as unsupported). Rejects with `err.code = 'too-long'` for a name over 60 or a URL over 200 characters. |
-| `loadDevices(records)` | `void` | Replaces the device list with saved records (no event). |
+| `setHubIdentity({ name, room, url })` | `Promise<{ hub, unsupported }>` | Names the hub after its room. The room (letters, digits, `.`, `_`, `-`, up to 32) is kept on every hub, and given to each device paired through it. The USB name and plug-in landing page need the hub's USB-OTG firmware, not built yet, so for now they come back in `unsupported`. Rejects with `err.code = 'too-long'` for a room over 32, a name over 60 or a URL over 200 characters. |
+| `loadDevices(records)` | `void` | Replaces the device list with records your page keeps, such as simulated strips (no event). Our own devices join by themselves when a hub connects. |
 | `devices` | `object[]` | A copy of every device record, live fields included. |
 | `device(name)` | `object \| undefined` | One record by name. |
 | `set(filter, values)` | `void` | Sends a state, remembers it, refreshes it. Throws if a message would be too long. |
 | `setConfirmed(filter, values, { timeoutMs })` | `Promise<{ confirmed }>` | As `set`, then waits for every device's "got it". Rejects with `err.missing`. |
-| `discover({ timeoutMs })` | `Promise<object[]>` | Asks every plugin for devices that aren't in the room yet. |
-| `identify(deviceOrFound)` | `Promise<void>` | Makes one device blink, named or not. |
-| `addDevice(found, { name, type, tags })` | `Promise<object>` | Pairs a discovered device to this hub, stores its name and tags on it, adds it to the list. Fires `devices-changed`. |
-| `updateDevice(name, { name, type, tags })` | `Promise<object>` | Renames or retags a device (on the device too). Fires `devices-changed`. |
-| `removeDevice(name)` | `Promise<void>` | Unpairs it and drops it from the list. Fires `devices-changed`. |
+| `discover({ timeoutMs })` | `Promise<object[]>` | Asks who's there, and listens for `timeoutMs` (default 1500). Every device in range answers, in this room or not: `{ id, plugin, nickname, name, type, tags, settings, board, firmware, paired, room }`, where `paired` is `'here'`, `'other'` (with that `room`) or `'none'`. Ones paired here join or update the list; ones another room took leave it. The SDK asks by itself whenever a hub connects. |
+| `identify(deviceOrFound)` | `Promise<void>` | Makes one device blink for 3 seconds, in the room or not. |
+| `addDevice(found, { name, tags, ...settings })` | `Promise<object>` | Pairs a found device with this hub (taking it from another room if it's in one: ask first), stores the name, tags and settings given on it, and adds it to the list. Fires `devices-changed`. Rejects with `err.code = 'no-answer'` if the device doesn't answer, or a `TypeError` for a name another device has. |
+| `updateDevice(name, { name, tags, ...settings }, { keep })` | `Promise<object>` | Renames, retags or changes the settings of a device: a strip's `pixels`, `order`, `power`, `reversed`, `window`, or a sketch's own. They show at once. With `keep` (the default) the device also keeps them, and any changed before without it, through power cuts; `{ keep: false }` is for trying a change out. `tags: []` clears the tags. Fires `devices-changed`. |
+| `removeDevice(name)` | `Promise<void>` | Unpairs it, which puts its settings back to its sketch's, and drops it from the list. Fires `devices-changed`. |
 | `checkFirmware()` | `Promise<object[]>` | Who's behind the manifest: `[{ device, current, latest }]`. |
 | `updateFirmware(devices, { onProgress })` | `Promise<object[]>` | Pushes new firmware, one device at a time; resolves with each result. |
 | `on(event, fn)` / `off(event, fn)` | `void` | Listen and stop listening. |
@@ -246,7 +245,7 @@ new SceneMachine({
 |---|---|---|
 | `hub-changed` | `{ connected, hub, problem }` | The hub connects, reconnects, goes away or restarts, or its report changes (including after `setHubIdentity()`). Also once when the page starts, after the first look for a hub, so a page always hears where things stand. |
 | `device-changed` | `{ device, changes }` | One device's live fields change: online, offline, signal, firmware, or what it `reported`. For updating the screen; nothing to save. |
-| `devices-changed` | `{ list }` | The room's device list changed: a device added, removed, renamed or retagged. Save `list`. |
+| `devices-changed` | `{ list }` | The room's device list changed: a device joined (found when a hub connected, or added), left, or was renamed, retagged or set up anew. |
 | `device-event` | `{ device, event, values }` | A device signalled that something happened (`solved`, `pressed`). Exactly once per happening. |
 | `error` | `{ error, context }` | Something failed in the background (a refresh, a status poll) with nothing to reject. |
 
@@ -254,12 +253,15 @@ new SceneMachine({
 
 ```js
 {
-  // saved (what devices-changed hands you)
+  // the device itself (kept on our devices; loadDevices() for the rest)
   id: '02:00:00:00:00:01',      // the chip's MAC, or the plugin's own id
   plugin: 'scenemachine',       // which plugin owns it
   name: 'over-03',              // unique in the room
   type: 'strip',
   tags: ['over', 'odd'],
+  nickname: 'ace-alpine-bear', // made from the MAC; null for other brands
+  settings: { pixels: 371, order: 'grb', power: 12000, reversed: 0,
+    window: 0 },                // the device's settings (a strip's, here)
   data: {},                     // the plugin's own (a Govee bulb's IP, say)
 
   // live (reported, never saved)
@@ -269,13 +271,13 @@ new SceneMachine({
 }
 ```
 
-Names and tags may use letters, digits, `.`, `_` and `-` ([MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md)); `addDevice()` and `updateDevice()` refuse anything else.
+Names and tags may use letters, digits, `.`, `_` and `-` ([MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md)), a name up to 32 characters and the tags up to 64 in all; `addDevice()` and `updateDevice()` refuse anything else.
 
 ## Walk-through: setting up a room
 
 ### The hub's identity
 
-The first step of setup: plug in the hub and name it after the room. On an S3 hub it then shows up as "Scene Machine - Choshu North" in the browser's chooser, and plugging it in brings up a notification that opens the room's page. Every hub, whatever its board, remembers its room ([HUB.md](../docs/HUB.md#the-hubs-identity)).
+The first step of setup: plug in the hub and name it after the room. Every hub, whatever its board, remembers its room, and gives it to each device it pairs, so another room's page can say whose a device is ([HUB.md](../docs/HUB.md#the-hubs-identity)). Later, with the hub's USB-OTG firmware, an S3 hub will also show up as "Scene Machine - Choshu North" in the browser's chooser, and plugging it in will bring up a notification that opens the room's page.
 
 ```js
 // "Use this hub for this room" button.
@@ -284,12 +286,12 @@ async function claimHub (room) {
   if (sm.hub.room && sm.hub.room !== room.id) {
     // ask first: "This hub belongs to another room. Move it here?"
   }
-  await sm.setHubIdentity({
+  const { unsupported } = await sm.setHubIdentity({
     name: `Scene Machine - ${room.name}`,
     room: room.id,
     url: `https://scenemachine.app/r/${room.id}`,
   });
-  if (sm.hub.usb !== 'otg') {
+  if (unsupported.length > 0) {
     // "This hub can't show the room's name in the browser, but it knows its room."
   }
 }
@@ -306,38 +308,47 @@ The SDK doesn't refuse a hub from another room by itself: a page might be moving
 
 ### Adding devices
 
-A room setup page is UI over four calls. Here is all of its device logic; the UI is comments. `store` stands for wherever your app keeps data.
+A room setup page is UI over five calls. Here is all of its device logic; the UI is comments. Nothing is saved by the page: each device keeps its own name, tags and settings, and when a hub connects, the SDK asks who's there and the room's devices join `sm.devices` by themselves. [`examples/04-room-setup/`](../examples/04-room-setup/) is this, with a plain UI.
 
 ```js
-const sm = new SceneMachine({ plugins: [new GoveeLanPlugin()] });
-sm.loadDevices(await store.get(`rooms/${roomId}/devices`) ?? []);
-sm.on('devices-changed', ({ list }) => store.set(`rooms/${roomId}/devices`, list));
+const sm = new SceneMachine();
+sm.on('devices-changed', ({ list }) => {
+  // draw the room's devices: one row each, with Blink and Set up buttons
+});
 
-// "Add devices" button.
+// "Find devices" button.
 async function scan () {
   if (!sm.connected) await sm.connect();
-  const found = await sm.discover({ timeoutMs: 3000 });
-  // found: [{ id, plugin, kind, board, firmware, pairedElsewhere, suggested: { type } }]
-  // render one row per found device: a Blink button, name/type/tags fields, an Add button;
-  // warn on rows where pairedElsewhere is true ("This belongs to another room")
-  return found;
+  const found = await sm.discover();
+  // found: [{ id, plugin, nickname, name, type, tags, settings, board,
+  //   firmware, paired: 'here' | 'other' | 'none', room }]
+  // one row per device not here yet: its nickname, a Blink button, an Add button;
+  // on rows where paired is 'other', warn first: "This belongs to choshu-north. Take it?"
+  return found.filter(f => f.paired !== 'here');
 }
 
 // A row's Blink button.
 const blink = found => sm.identify(found);
 
 // A row's Add button, with what the user typed.
-async function add (found, { name, type, tags }) {
-  if (sm.device(name)) throw new Error(`There's already a device called ${name}`);
-  const device = await sm.addDevice(found, { name, type, tags });
-  // the row moves to the room's device list; devices-changed has already saved it
-  return device;
+async function add (found, { name, tags }) {
+  return sm.addDevice(found, { name, tags });
+  // devices-changed has fired: the device is in the room's list
 }
 
-// The room's device list, kept live.
-sm.on('device-changed', ({ device, changes }) => {
-  // update that device's row: online/offline dot, signal bars, firmware
-});
+// Counting a strip's pixels: show each length as it's tried, then keep one.
+async function tryLength (name, pixels) {
+  await sm.updateDevice(name, { pixels }, { keep: false });
+  sm.set({ name }, { effect: 'stripes', colors: ['#00ff00', '#101010', '#ff0000'],
+    starts: [0, 1, pixels - 1] });   // the first pixel green, the last red
+}
+const saveLength = name => sm.updateDevice(name, {});   // keep what's showing
+
+// A swapped hub: the room's devices still say its room, but another hub's MAC.
+async function takeBack (found) {
+  const ours = found.filter(f => f.paired === 'other' && f.room === sm.hub.room);
+  for (const one of ours) await sm.addDevice(one);   // "Take all 12"
+}
 ```
 
 ## Walk-through: a spooky flash
@@ -448,8 +459,9 @@ class MyPlugin {
   static refresh = true;          // false: the SDK won't re-send states to these devices
   static needsHub = true;         // false: apply() is called with no hub too (hub is then null)
 
-  // Finds devices of this family. -> [{ id, kind, board, firmware, pairedElsewhere, data }]
-  async discover (hub, { timeoutMs }) {}
+  // Finds devices of this family, in this room or not. -> [{ id, plugin, nickname,
+  // name, type, tags, settings, board, firmware, paired: 'here' | 'other' | 'none', room }]
+  async discover (hub, { timeoutMs, clock }) {}
 
   // Sends one state to some devices. With confirm, resolves { confirmed: [ids] }.
   // clock is the SDK's clock (now, setTimeout, sleep): use it, not timers.
@@ -461,11 +473,14 @@ class MyPlugin {
   // Optional:
   // Called once when the hub connects: pass device signals up through room:
   // known(id), heard(id, rssi), event(id, name, values), report(id, values),
+  // setUp(found) (a device said how it's set, as discover() gives it),
   // error(error, context).
   listen (hub, room) {}
   async identify (hub, deviceOrFound) {}                    // blink
-  async pair (hub, found, { name, type, tags }) {}          // store name/tags/hub on the device
-  async unpair (hub, device) {}
+  // These three resolve with the device as it now is, as discover() gives it.
+  async pair (hub, found, { room, clock }) {}               // claim it for this hub
+  async unpair (hub, device, { clock }) {}                  // let it go, settings reset
+  async configure (hub, device, changes, { keep, clear, clock }) {}   // name, tags, settings
   async update (hub, device, image, onProgress) {}          // image: { bytes, version, signature }
 }
 ```
@@ -547,7 +562,7 @@ const leds = new SimulatedLedsPlugin();
 const sm = new SceneMachine({ plugins: [leds] });
 sm.loadDevices([
   { id: 'sim-1', plugin: 'simulated-leds', name: 'candle', type: 'led',
-    tags: ['candle'], data: { pixels: 3 } },
+    tags: ['candle'], settings: { pixels: 3 } },
 ]);
 leds.show(sm.device('candle'), canvas);   // draws it every frame; returns stop()
 sm.set({ tags: ['candle'] }, { effect: 'flame', fade: 2000 });
@@ -555,6 +570,7 @@ sm.set({ tags: ['candle'] }, { effect: 'flame', fade: 2000 });
 
 - **It draws what a strip shows.** It runs the same effects as the Arduino library, in [`js/effects/`](effects/), from the very message a device would get, and both are checked against the same frames ([`docs/test-vectors/effects.json`](../docs/test-vectors/README.md#effectsjson)). On screen, dim levels are lifted to look as an LED looks to the eye. Still to tune: the colors on screen are fairly far from what a real strip shows (seen beside the candle); the pixels match, but the lift (a gamma of 2.2) and perhaps each color's own strength need fitting by eye, LED against screen.
 - **It needs no hub** (`static needsHub = false`), always confirms, and isn't refreshed.
+- **It's set up like a strip.** Its `settings` are a real strip's: `pixels`, `reversed` and `window` change what it draws, and `sm.updateDevice()` changes them; `sm.identify()` makes it blink.
 - `colors(device, ms)` gives every pixel's color at a moment, and `draw(device, ctx, ms)` draws them once on a canvas: one bar per pixel in a row, or rows of squares for a long strip. They're the shape a simulator for any plugin would take.
 
 Simulated Govee bulbs and other brands could follow the same pattern.
@@ -563,9 +579,9 @@ Simulated Govee bulbs and other brands could follow the same pattern.
 
 `SceneMachinePlugin` drives our own devices over ESP-NOW (and serial):
 
-- `discover`: broadcasts `who` and collects replies for `timeoutMs`.
+- `discover`: broadcasts `who` and collects the `iam` and `cfg` answers for `timeoutMs` ([MESSAGE_FORMAT.md, "Setting devices up"](../docs/MESSAGE_FORMAT.md#setting-devices-up)).
 - `apply`: one broadcast message with the filter in it (`toTags=odd`, made by `toMessage()`; see [MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md)), so one packet reaches every match. With `confirm`, one unicast per device with `ack=1`, retried until it answers or time runs out.
-- `pair` / `unpair` / `identify`: messages to one device's MAC.
+- `pair` / `unpair` / `configure` / `identify`: messages to one device's MAC, resent until it answers with its settings (3 seconds at most), except a blink.
 - `update`: the image in acked ESP-NOW chunks.
 - `listen`: turns `evt=` and `rep=` messages from our devices into events and reports, answers each event with `got=`, and drops duplicates ([MESSAGE_FORMAT.md, "Messages from devices"](../docs/MESSAGE_FORMAT.md#messages-from-devices)).
 
@@ -597,6 +613,7 @@ js/
   ✓ Hub.mjs                 the hub protocol: ids, pacing, the report, the espnow pipe
   ✓ Room.mjs                the core: everything SceneMachine does
   ✓ Registry.mjs            the device list, filters, latest states
+  ✓ names.mjs               every board's nickname, the twin of SceneMachineNames.cpp
   ✓ clock.mjs               the real clock (tests use a fake one)
   ✓ seq.mjs                 sequence numbers
   ✓ message.mjs             toMessage() / fromMessage(), encodeMessage() / decodeMessage(): objects to messages and back
@@ -613,6 +630,8 @@ js/
   ✓ plugin.test.mjs         confirmed states, events and reports
   ✓ hub.test.mjs            the hub protocol: probe, pacing, timeouts, restarts
   ✓ usb.test.mjs            finding the hub, busy, lost, reconnecting, every problem code
+  ✓ names.test.mjs          the nicknames, against the shared words
+  ✓ setup.test.mjs          who's there, blink, pairing, settings, letting go
     manual/
     ✓ serial-probe.html     logs what WebSerial really does, word for word
     ✓ hub-e2e.html          the whole chain on a real hub and Listener
@@ -621,6 +640,7 @@ js/
     ✓ FakeClock.mjs         a clock tests move by hand
     ✓ FakeHub.mjs           a hub that records what's sent and plays devices
     ✓ FakeSerial.mjs        a fake navigator.serial, copying what Chrome does, with pretend boards
+    ✓ FakeDevice.mjs        a device answering setup messages as the Arduino library does
       (later)               a fake navigator.usb
 ```
 

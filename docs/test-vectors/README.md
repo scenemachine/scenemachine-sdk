@@ -4,6 +4,7 @@ Tables both SDKs are tested against, so the JavaScript and the Arduino sides agr
 
 - **`messages.json`:** the [message format](../MESSAGE_FORMAT.md): objects, the exact messages they must become, and the exact errors when they can't. Tested by `js/tests/message.test.mjs` and `arduino/tests/message_test.py`.
 - **`effects.json`:** the [effects](../EFFECTS.md): states arriving at set times, and the exact pixels of each frame. Tested by `js/tests/effects.test.mjs` (the simulator) and `arduino/tests/effects_test.py` (devices).
+- **`names.json`:** the words of every board's [nickname](../MESSAGE_FORMAT.md#nicknames), 256 in each of three lists, in order, and some MACs with the nickname each must give. Tested by `js/tests/names.test.mjs` and `arduino/tests/names_test.py`. A word's place is its meaning, so a word is never moved or changed, or boards out there would change their names.
 
 ## messages.json
 

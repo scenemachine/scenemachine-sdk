@@ -19,6 +19,14 @@
  *   and again every few seconds, so a lost one is soon made up.
  * - Event: something that happened, once, like `pressed`. Sent again and
  *   again until the page answers that it has it.
+ * - Nickname: the name every board has from the start, made from its MAC,
+ *   like `cheerful-coral-ghost` (SceneMachineNames.h).
+ * - Pairing: the page claiming a device for its room. A paired device
+ *   remembers its hub, and from then on takes states and settings from
+ *   that hub only, so the room next door can't drive it by mistake.
+ * - Setting: something about the device the page can change and the device
+ *   keeps, like its name, its tags or a strip's length. The sketch gives
+ *   each one's default; what the page sets wins.
  *
  * Why does newState() do so much? Because a sketch should only have to say
  * what makes it special: what to do with a state, what to report. The
@@ -55,11 +63,27 @@
 
 #include <Arduino.h>
 #include "SceneMachineMessage.h"
+#include "SceneMachineNames.h"
 #include "SceneMachineRadio.h"
 
-// The longest name, type or list of tags a device stores.
+// The library's version, in a device's answer to `who`.
+#define SM_LIBRARY_VERSION "0.1.0"
+
+// The longest name, type, room or list of tags a device stores.
 #define SM_MAX_NAME 32
 #define SM_MAX_TAGS 64
+
+// How many settings a device can have, counting its name and tags, and the
+// longest value of each.
+#define SM_MAX_SETTINGS 12
+#define SM_MAX_SETTING_VALUE 64
+
+// How long a blink lasts.
+#define SM_BLINK_MS 3000
+
+// How long a device may wait to answer `who`, at most. Each waits a random
+// part of it, so a room full of devices doesn't answer all at once.
+#define SM_WHO_SPREAD_MS 1000
 
 // How many keys a device can report, and the longest value of each.
 #define SM_MAX_REPORTS 8
@@ -79,7 +103,7 @@
 
 // How many radio packets wait their turn to go out. Past that, the oldest
 // is dropped: reports and events are sent again anyway.
-#define SM_SEND_QUEUE 4
+#define SM_SEND_QUEUE 6
 
 
 /**
@@ -89,23 +113,65 @@
 class SceneMachineDevice {
  public:
   /**
-   * The name the page calls this device, like "hello". Names are matched
-   * exactly, capitals and all. Until pairing comes (ROADMAP.md), the name
-   * set here is the device's name.
+   * The name the page calls this device, like "hello", until the page
+   * gives it one of its own. Names are matched exactly, capitals and all.
+   * With none, it goes by its nickname.
    *
    * @returns false if it isn't a valid name (letters, digits, . _ - only)
    */
   bool setName(const char *name);
 
-  // What kind of device this is, like "led" or "lock".
+  // What kind of device this is, like "led" or "lock". Only the sketch
+  // sets this: it's what the board is built to be.
   bool setType(const char *type);
 
-  // Its tags, comma-separated, like "odd,over".
+  // Its tags, comma-separated, like "odd,over", until the page sets some.
   bool setTags(const char *tags);
 
   /**
-   * Starts the radio and the USB serial port, and prints this board's
-   * name and MAC, so the page can be told about it.
+   * Adds a setting the page can change, with the sketch's default, like
+   * `me.addSetting("threshold", 40)`. The setup page lists it, and what
+   * it's set to there is kept in flash and wins over the default.
+   *
+   * @param key a letter, then letters or digits, at most 12
+   * @param value the default: a number, or letters, digits, . _ - and
+   *   commas for a list
+   * @returns false if the key or value can't be used, or there are
+   *   already SM_MAX_SETTINGS
+   */
+  bool addSetting(const char *key, const char *value);
+  bool addSetting(const char *key, long value);
+  bool addSetting(const char *key, int value) {
+    return addSetting(key, (long)value);
+  }
+
+  /**
+   * A setting's value now, or missing if there's no such setting. It
+   * converts like a state's values: `long t = me.setting("threshold");`.
+   */
+  SceneMachineValue setting(const char *key) const;
+
+  // A number that goes up whenever a setting changes, so code that keeps
+  // its own copy of one knows to look again.
+  uint32_t settingsVersion() const { return settingsVersion_; }
+
+  // Whether the page asked this device to blink, so a person can see which
+  // one it is. SceneMachineLeds flashes by itself; another device can
+  // light or buzz something while this is true.
+  bool blinking() const;
+
+  // Whether a page has paired this device with its room.
+  bool paired() const { return paired_; }
+
+  // The name the page calls it by now.
+  const char *name() const { return settings_[0].value; }
+
+  // Its made-up name, from its MAC, like "cheerful-coral-ghost".
+  const char *nickname() const { return nickname_; }
+
+  /**
+   * Starts the radio and the USB serial port, reads the settings and
+   * pairing kept in flash, and prints this board's name and MAC.
    *
    * @returns false if the radio wouldn't start
    */
@@ -162,6 +228,13 @@ class SceneMachineDevice {
     char value[SM_MAX_REPORT_VALUE + 1];
   };
 
+  // A setting, now and as the sketch gave it.
+  struct Setting {
+    char key[SM_MAX_KEY + 1];
+    char value[SM_MAX_SETTING_VALUE + 1];
+    char fallback[SM_MAX_SETTING_VALUE + 1];
+  };
+
   // A radio packet waiting its turn.
   struct Outgoing {
     bool toHub;                   // to hub_, or else to everyone
@@ -183,7 +256,17 @@ class SceneMachineDevice {
   void readRadio();
   void readSerial();
   void take(const char *text, size_t len, const uint8_t *from);
+  void takeCommand(const uint8_t *from, bool fromMyHub);
   bool meantForMe(const SceneMachineMessage &message) const;
+  bool hasTag(const char *tag, size_t len) const;
+  Setting *findSetting(const char *key);
+  const Setting *findSetting(const char *key) const;
+  bool changeSetting(Setting &setting, const char *value, size_t len);
+  void useKept(Setting &setting);
+  void keepSettings();
+  void forget();
+  void answerWho(const uint8_t *to);
+  void sendSettings(const uint8_t *to);
   bool setReport(const char *key, const char *value);
   void sendReportsIfDue();
   void resendEvents();
@@ -192,9 +275,27 @@ class SceneMachineDevice {
                    bool viaRadio = true);
   void sendNextPacket();
 
-  char name_[SM_MAX_NAME + 1] = "";
   char type_[SM_MAX_NAME + 1] = "";
-  char tags_[SM_MAX_TAGS + 1] = "";
+  char nickname_[SM_MAX_NICKNAME + 1] = "";
+  bool began_ = false;
+
+  // name and tags are always the first two.
+  Setting settings_[SM_MAX_SETTINGS] = {{"name", "", ""}, {"tags", "", ""}};
+  uint8_t settingCount_ = 2;
+  uint32_t settingsVersion_ = 0;
+  char kept_[SM_MAX_SETTINGS * (SM_MAX_KEY + SM_MAX_SETTING_VALUE + 2)] = "";
+
+  bool paired_ = false;
+  uint8_t pairedHub_[6];
+  char room_[SM_MAX_NAME + 1] = "";
+
+  uint32_t blinkUntil_ = 0;
+  uint64_t lastWho_ = 0;
+  bool anyWho_ = false;
+  bool whoDue_ = false;           // an answer to `who` is waiting
+  uint32_t whoAt_ = 0;            // millis() when it's due
+  bool whoViaRadio_ = false;
+  uint8_t whoTo_[6];
 
   SceneMachineRadio radio_;
   bool radioOk_ = false;

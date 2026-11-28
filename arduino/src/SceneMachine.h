@@ -34,6 +34,7 @@
 #include "SceneMachineUsb.h"
 #include "SceneMachineHub.h"
 #include "SceneMachineMessage.h"
+#include "SceneMachineNames.h"
 #include "SceneMachineDevice.h"
 #include "SceneMachineMath.h"
 #include "SceneMachineEffects.h"

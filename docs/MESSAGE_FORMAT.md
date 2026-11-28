@@ -120,6 +120,7 @@ sm.set({ type: 'strip' }, {
 
 - **Either form, per value.** A plain number is still an absolute pixel (`30`); a percentage is relative (`'50%'`). The device can tell them apart by the `%`, so one list can hold both (`starts: ['0%', 30]`). Use pixels only when you know the strip.
 - **How a device turns it into a pixel:** a position is a point along the strip, `percent × numLeds / 100` pixels from its start, and an LED belongs to the band its middle falls in. So `0%` is the first LED and `100%` is one past the last, the end of the strip; a pixel number like `30` starts exactly at LED 30. Ranges are half-open (from the start up to, but not including, the end), so `0%–50%` and `50%–100%` tile a strip with no LED in both and none left out, whether it has an odd or an even number. The point isn't rounded to a pixel first, so on short strips an odd LED lands where it should: 5 even bands on 9 LEDs are 2, 2, 1, 2 and 2 wide ([stripes](EFFECTS.md#stripes)).
+- **Reversed and windowed strips:** a strip set up as `reversed` counts positions from its other end, and one with a `window` counts them along the whole longer strip it's part of ([Setting devices up](#setting-devices-up)). So `50%` is the middle of a room's whole run of strips, whichever board it falls on.
 - **Bands are parallel lists:** `colors[i]` starts at `starts[i]` and runs, with a hard edge, to the next band's start (bands are sorted by start first); LEDs before the first start take the first color. If one list is shorter, the effect uses as many bands as the shorter list has. (Today's firmware sends the same thing as `s1`...`s8` and `c1`...`c8`, and marks a fraction of the strip with a decimal point, `0.5`, rather than `%`.)
 - **Bands that fade in** are `stripes` with a `fade`: from black, `{ effect: 'stripes', colors, starts, fade: 4000 }` brings the bands up over 4 seconds.
 - **Length:** each band costs about 11 characters (`ff0080,` plus `50%,`). Eight bands, the most `stripes` takes, with a tag filter come to 138 of the 195 characters allowed; with `blend`, `scroll` and `fade` too, about 175. Lists matter more than key length here: one key per band (`color1=...&start1=...`) would need about 180 for six.
@@ -152,9 +153,52 @@ hub → device:   got=3071                   (sent by the SDK, unicast to that d
 
 `evt`, `es`, `rep` and `got` are reserved keys, like `seq`, `toName`, `toType`, `toTags` and `ack`.
 
-## Other messages
+## Setting devices up
 
-Besides states, our devices take a few messages of their own: `who` (answer with id, kind, board, firmware and pairing), pairing and unpairing (store or forget name, type, tags and hub id), `blink`, and firmware chunks. They follow the same rules; their exact keys are settled with pairing and updates ([roadmap](../ROADMAP.md), milestones 7 and 9). Replies and signals from devices are under [Messages from devices](#messages-from-devices).
+Besides states, our devices take a few messages that set them up rather than show something: who's there, blink, pair, unpair and settings. They have no `seq`: a device tells them apart from states by that. A room setup page sends them through the SDK (`sm.discover()`, `identify()`, `addDevice()`, `updateDevice()` and `removeDevice()`, [JS SDK](../js/README.md#adding-devices)), and the Arduino library answers them by itself.
+
+```
+hub → everyone:  who=10291                              (who's there?)
+device → hub:    iam=cheerful-coral-ghost&board=esp32c3&lib=0.1.0&paired=none&type=led
+device → hub:    cfg=1&of=1&name=cheerful-coral-ghost&pixels=3&order=grb&power=0&reversed=0&window=0
+
+hub → device:    blink=1                                (blink, so a person sees which)
+hub → device:    pair=1&room=basement                   (you're in this hub's room now)
+device → hub:    iam=...&paired=here&room=basement, then its cfg
+hub → device:    cfg=1&keep=1&name=ceiling&pixels=371&tags=over
+device → hub:    cfg=1&of=1&name=ceiling&tags=over&pixels=371&...
+hub → device:    unpair=1                               (you're in no room now)
+```
+
+- **`who=<n>`** goes to everyone. Every one of our devices in range answers, whichever room it's in, after a random wait of up to a second, so a room full of devices doesn't answer all at once. The hub sends a broadcast 5 times; a device answers each `n` once, and the SDK uses a new one each time it asks.
+- **`iam=<nickname>`** is the answer: the device's nickname, made from its MAC (`cheerful-coral-ghost`, [below](#nicknames)), its chip (`board`), the library's version (`lib`), its `type`, and whose it is: `paired=here` (this hub's), `other` (another hub's, with that hub's `room`), or `none`. Then come its settings.
+- **`cfg=<part>&of=<parts>`** carries the device's settings, in as many messages as they need: its `name` and `tags`, and its own, like a strip's `pixels`. A setting with no value (no tags) is left out.
+- **`blink=1`** makes it blink for 3 seconds (`blink=0` stops). Any hub may ask, so a page can show which board is which before claiming one.
+- **`pair=1&room=<room>`** claims it for the sender's room: it keeps that hub's MAC and the room's name in flash, takes states only from that hub from then on, and starts its `seq` fresh. Any hub may send it, even to a device another room has (the page asks first); [security](../ROADMAP.md) is milestone 8's.
+- **`unpair=1`** lets it go: no room, and every setting back to the sketch's default.
+- **`cfg=1` with settings** changes them, at once. `keep=1` also writes them to flash, with any changed before without it, so a page can try a length out and then save it. `reset=<keys>` puts settings back to the sketch's defaults, and `clear=tags` empties the tags, since a message can't carry an empty value. The device answers with all its settings as they now are.
+
+**Whom a device obeys.** A device in no room obeys any hub. Once paired, it obeys only its own hub, for states, settings and unpairing; any hub can still ask `who`, ask it to blink, or pair it. A message typed on its USB port is always obeyed, so a board can be unpaired by hand (`unpair=1` in the Serial Monitor).
+
+**Settings** are kept with the device, not the page. A device's settings are its name, its tags, and whatever its sketch adds (`me.addSetting("threshold", 40)`); a strip adds five ([SceneMachineLeds.h](../arduino/src/SceneMachineLeds.h)):
+
+| Setting | Meaning | Example |
+|---|---|---|
+| `name` | what the page calls it; its nickname until set | `ceiling` |
+| `tags` | its tags | `over,odd` |
+| `pixels` | how many pixels the strip has | `371` |
+| `order` | the order it takes its colors in | `grb` |
+| `power` | the most it may draw, in milliamps; 0 for no limit | `12000` |
+| `reversed` | 1 if the strip runs the other way | `0` |
+| `window` | where it sits in a longer strip: its start, then the whole length; 0 if on its own | `150,400` |
+
+What the sketch sets is each one's default; what the page sets wins, and stays after a power cut or a reflash. The type is the sketch's alone: it's what the board was built to be. `cfg`, `keep`, `of`, `reset` and `clear` can't be settings.
+
+### Nicknames
+
+Every board has a nickname from the moment it starts, three words made from its MAC: an adjective, a color, material, place or weather (`crystal`, `swamp`, `storm`), and a noun: an animal, a fantasy creature or an adventurer (`otter`, `griffin`, `ninja`), like `cheerful-coral-ghost`. Each word is one byte of the MAC's last three, the part that's different on every chip a maker sells, from a list of 256 ([`docs/test-vectors/names.json`](test-vectors/names.json), which both the Arduino library and the JS SDK are held to). Each list is the 256 most common words of its kind that suit, ranked by how often they're used in English (the `wordfreq` library's scores), with short words favored, so a nickname is easy to read aloud and spell. So nothing is stored, two boards of the same make never share one, and a nickname reads back to its MAC. A device goes by its nickname until the page or its sketch gives it a name.
+
+Firmware chunks get their messages with updates ([roadmap](../ROADMAP.md), milestone 10).
 
 ## Tested to death
 
@@ -171,5 +215,5 @@ Besides states, our devices take a few messages of their own: `who` (answer with
 - **Events while out of range:** a device keeps up to 8 unacknowledged events. Is that enough, and should the oldest or newest be dropped when it's full?
 - **`seq` after a hub swap:** if a device's last applied `seq` came from another browser, is the clock seed enough?
 - **Driving channels directly:** an expert override for a device's raw channels (`r`, `g`, `b`, `w`, `ww`, `cw`), for when the automatic mapping isn't what you want. Not in the first version.
-- **Should a device report its LED layout** (`rgbw`, `4000k`) in its `who` answer, so a page can show it, or warn when a white can't be shown well?
+- **Should a device report its LED layout** (`rgbw`, `4000k`) as a setting, so a page can show it, or warn when a white can't be shown well?
 - **`{}` and replace:** an effect sent to `{}` resets a lock to its default. Is "aim effects at types" enough, or should a filter skip devices that understand none of the keys?

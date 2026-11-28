@@ -227,7 +227,7 @@ test('SceneMachine: our plugin is always included', assert => {
 
 test('SceneMachine: later milestones say so', async assert => {
   const sm = new SceneMachine({ refreshMs: 0 });
-  for (const method of ['discover', 'addDevice', 'checkFirmware']) {
+  for (const method of ['checkFirmware', 'updateFirmware']) {
     const error = await assert.rejects(sm[method](), Error, method);
     assert.ok(/milestone \d/.test(error?.message), error?.message);
   }

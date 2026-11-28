@@ -14,6 +14,7 @@
 
 #include "SceneMachineHub.h"
 
+#include <Preferences.h>
 #include <esp_timer.h>
 
 #include "SceneMachineUsb.h"
@@ -29,6 +30,9 @@
 
 // How long USB has to be gone to count as unplugged.
 #define SM_UNPLUGGED_MS 200
+
+// Where the hub keeps its room, in flash.
+#define SM_HUB_FLASH "sm-hub"
 
 // Room for the longest line the hub writes: a heard packet, every byte of
 // it escaped as \u00XX, plus the rest of the JSON.
@@ -46,6 +50,10 @@ void SceneMachineHub::begin(bool externalAntenna) {
   Serial.setTxTimeoutMs(20);
 #endif
   memset(jobs_, 0, sizeof(jobs_));
+  Preferences flash;
+  flash.begin(SM_HUB_FLASH, true);
+  flash.getString("room", room_, sizeof(room_));
+  flash.end();
   radioOk_ = radio_.begin(SM_HUB_CHANNEL, true, externalAntenna);
   pluggedAt_ = millis();
   report("");
@@ -137,8 +145,16 @@ void SceneMachineHub::handleRequest(char *line, size_t len, bool tooLong) {
   if (tooLong) {
     answerError(id, "too long");
   } else if (pipeLen == 3 && strncmp(pipe, "hub", 3) == 0) {
-    if (end - p == 6 && strncmp(p, "status", 6) == 0) report(id);
-    else answerError(id, "unknown command");
+    if (end - p == 6 && strncmp(p, "status", 6) == 0) {
+      report(id);
+    } else if (end - p >= 5 && strncmp(p, "room=", 5) == 0) {
+      setRoom(id, p + 5, end - p - 5);
+    } else if ((end - p >= 5 && strncmp(p, "name=", 5) == 0) ||
+               (end - p >= 4 && strncmp(p, "url=", 4) == 0)) {
+      answerError(id, "unsupported");   // needs a USB-OTG hub (HUB.md)
+    } else {
+      answerError(id, "unknown command");
+    }
   } else if (pipeLen == 6 && strncmp(pipe, "espnow", 6) == 0) {
     handleEspnow(id, p, end - p);
   } else {
@@ -362,14 +378,42 @@ void SceneMachineHub::report(const char *id) {
                    "{\"ev\":\"hub\"%s%s,\"kind\":\"hub\",\"protocol\":%d,"
                    "\"firmware\":\"%s\",\"chip\":\"%s\",\"usb\":\"%s\","
                    "\"mac\":\"%s\",\"channel\":%d,\"queue\":%d,"
-                   "\"radio\":%s,\"dropped\":%lu,\"uptime\":%llu}",
+                   "\"room\":\"%s\",\"radio\":%s,\"dropped\":%lu,"
+                   "\"uptime\":%llu}",
                    id[0] ? ",\"id\":" : "", id, SM_HUB_PROTOCOL,
                    SM_HUB_FIRMWARE, CONFIG_IDF_TARGET, SM_USB, macText,
-                   radio_.channel(), SM_HUB_QUEUE,
+                   radio_.channel(), SM_HUB_QUEUE, room_,
                    radioOk_ ? "true" : "false",
                    (unsigned long)radio_.dropped(),
                    (unsigned long long)(esp_timer_get_time() / 1000));
   writeLine(out, n);
+}
+
+
+/**
+ * `hub room=<room>`: the room this hub belongs to, kept in flash, and
+ * answered with the report. The room goes to devices when they're paired,
+ * so it follows their rule for names; an empty one clears it.
+ */
+void SceneMachineHub::setRoom(const char *id, const char *room, size_t len) {
+  if (len >= sizeof(room_)) {
+    answerError(id, "too long");
+    return;
+  }
+  for (size_t i = 0; i < len; i++) {
+    char c = room[i];
+    if (!isalnum(c) && c != '.' && c != '_' && c != '-') {
+      answerError(id, "bad room");
+      return;
+    }
+  }
+  memcpy(room_, room, len);
+  room_[len] = 0;
+  Preferences flash;
+  flash.begin(SM_HUB_FLASH, false);
+  flash.putString("room", room_);
+  flash.end();
+  report(id);
 }
 
 

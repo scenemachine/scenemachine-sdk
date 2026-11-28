@@ -24,12 +24,21 @@
  *   again with its original seq. Devices that have it ignore it; devices that
  *   missed it catch up. That's why a lost radio packet doesn't matter.
  * - A plugin: the code for one family of devices (js/plugins/).
+ * - Setting up: finding devices (discover), making one blink (identify),
+ *   claiming it for the room (addDevice), changing its name, tags or
+ *   settings (updateDevice) and letting it go (removeDevice). Our devices
+ *   keep all of that themselves, so when a hub connects, the room asks
+ *   who's there, and the devices paired with this hub are the room.
  */
 
 import { Emitter } from '../Emitter.mjs';
 import { Registry } from './Registry.mjs';
 import { nextSeq } from './seq.mjs';
 import { toMessage } from './message.mjs';
+
+// The longest name, and list of tags, a device keeps.
+const MAX_NAME = 32;
+const MAX_TAGS = 64;
 
 export class Room {
   #events = new Emitter();
@@ -38,6 +47,7 @@ export class Room {
   #hub = null;
   #clock;
   #refreshMs;
+  #discoverOnConnect;
   #timer = null;
   #lastSeq = -1;
 
@@ -47,11 +57,17 @@ export class Room {
    * @param {object} options.clock now, setTimeout, clearTimeout, sleep
    * @param {object[]} [options.plugins] plugin instances
    * @param {number} [options.refreshMs] how often to re-send; 0 turns it off
+   * @param {boolean} [options.discoverOnConnect] ask who's there whenever
+   *   a hub connects, to learn the room's devices from them
    */
-  constructor ({ hub = null, clock, plugins = [], refreshMs = 1000 }) {
+  constructor ({
+    hub = null, clock, plugins = [], refreshMs = 1000,
+    discoverOnConnect = false,
+  }) {
     if (!clock) throw new TypeError('Room needs a clock');
     this.#clock = clock;
     this.#refreshMs = refreshMs;
+    this.#discoverOnConnect = discoverOnConnect;
     for (const plugin of plugins) {
       const id = plugin?.constructor?.id;
       if (typeof id !== 'string' || id === '') {
@@ -79,6 +95,7 @@ export class Room {
       heard: (id, rssi) => this.#heard(id, rssi),
       event: (id, event, values) => this.#deviceEvent(id, event, values),
       report: (id, values) => this.#report(id, values),
+      setUp: found => this.#setUp(found),
       error: (error, context) => this.#error(error, context),
     };
     for (const plugin of this.#plugins.values()) {
@@ -96,7 +113,13 @@ export class Room {
    */
   hubChanged (status) {
     this.#events.emit('hub-changed', status);
-    if (status.connected) this.#refresh();
+    if (!status.connected) return;
+    this.#refresh();
+    if (this.#discoverOnConnect) {
+      this.discover().catch(error => {
+        if (error?.code !== 'lost') this.#error(error, 'asking who\'s there');
+      });
+    }
   }
 
   // Stops the refresh loop. A stopped Room still sends states it's given.
@@ -197,6 +220,105 @@ export class Room {
   }
 
   /**
+   * Asks every plugin that can for the devices in range, in this room or
+   * not. The ones paired with this hub join the device list (or are
+   * updated in it), and ones another room has taken leave it.
+   *
+   * @param {{timeoutMs?: number}} [options]
+   * @returns {Promise<object[]>} what each device said of itself: { id,
+   *   plugin, nickname, name, type, tags, settings, board, firmware,
+   *   paired: 'here' | 'other' | 'none', room }
+   */
+  async discover ({ timeoutMs } = {}) {
+    if (!this.#hubReady()) throw lostError();
+    const found = [];
+    for (const plugin of this.#plugins.values()) {
+      if (!plugin.discover) continue;
+      const theirs = await plugin.discover(this.#hub,
+        { timeoutMs, clock: this.#clock });
+      for (const one of theirs) this.#setUp(one);
+      found.push(...theirs);
+    }
+    return found;
+  }
+
+  /**
+   * Makes a device blink, so a person can see which one it is.
+   *
+   * @param {object} device a device record, or what discover() found
+   */
+  async identify (device) {
+    const plugin = this.#pluginFor(device, 'identify');
+    await plugin.identify(this.#hubFor(plugin), device);
+  }
+
+  /**
+   * Claims a found device for this room, and gives it a name, tags and
+   * settings, which it keeps.
+   *
+   * @param {object} found what discover() found
+   * @param {object} [changes] { name, tags, ...settings }; any left out
+   *   stay as the device has them
+   * @returns {Promise<object>} its device record
+   * @throws {TypeError} a name another device has, or a bad value
+   */
+  async addDevice (found, changes = {}) {
+    const plugin = this.#pluginFor(found, 'pair');
+    this.#checkName(changes.name, found.id);
+    const { messageChanges, clear } = splitChanges(changes);
+    settingsCheck(messageChanges);
+    const hub = this.#hubFor(plugin);
+    const room = this.#hub?.report?.room || undefined;
+    const clock = this.#clock;
+    this.#setUp(await plugin.pair(hub, found, { room, clock }));
+    this.#setUp(await plugin.configure(hub, found, messageChanges,
+      { keep: true, clear, clock }));
+    const device = this.#registry.byId(found.id);
+    if (!device) throw new Error(`${found.id} didn't join the room`);
+    return device;
+  }
+
+  /**
+   * Changes a device's name, tags or settings. They apply at once; with
+   * keep (the default) the device also keeps them, and any changed before
+   * without it, after a power cut. So a setup page can try a length out
+   * with { keep: false }, then save it.
+   *
+   * @param {string} name
+   * @param {object} changes { name, tags, ...settings }; tags [] clears them
+   * @param {{keep?: boolean}} [options]
+   * @returns {Promise<object>} its device record
+   */
+  async updateDevice (name, changes = {}, { keep = true } = {}) {
+    const device = this.#registry.byName(name);
+    if (!device) throw new TypeError(`There's no device called "${name}"`);
+    const plugin = this.#pluginFor(device, 'configure');
+    this.#checkName(changes.name, device.id);
+    const { messageChanges, clear } = splitChanges(changes);
+    settingsCheck(messageChanges);
+    this.#setUp(await plugin.configure(this.#hubFor(plugin), device,
+      messageChanges, { keep, clear, clock: this.#clock }));
+    return this.#registry.byId(device.id);
+  }
+
+  /**
+   * Lets a device go: it leaves the room, and its settings are back to the
+   * sketch's.
+   *
+   * @param {string} name
+   */
+  async removeDevice (name) {
+    const device = this.#registry.byName(name);
+    if (!device) throw new TypeError(`There's no device called "${name}"`);
+    const plugin = this.#pluginFor(device, 'unpair');
+    this.#setUp(await plugin.unpair(this.#hubFor(plugin), device,
+      { clock: this.#clock }));
+    if (this.#registry.remove(device.id)) {
+      this.#events.emit('devices-changed', { list: this.devices });
+    }
+  }
+
+  /**
    * Waits, on the SDK's clock.
    *
    * @param {number} ms
@@ -287,6 +409,62 @@ export class Room {
     return plugin.constructor.needsHub === false || this.#hubReady();
   }
 
+  /**
+   * A device said who it is and how it's set: one paired here joins the
+   * list or is brought up to date, and one another room took leaves it.
+   * (One paired with no room stays, if the page loaded it itself.)
+   * "devices-changed" fires only if something changed.
+   */
+  #setUp (found) {
+    const before = this.#registry.byId(found.id);
+    if (found.paired === 'other') {
+      if (before && this.#registry.remove(found.id)) {
+        this.#events.emit('devices-changed', { list: this.devices });
+      }
+      return;
+    }
+    if (found.paired !== 'here') return;
+    const { id, plugin, name, type, tags, nickname, settings } = found;
+    const saved = { id, plugin, name, type, tags, nickname, settings,
+      data: before?.data ?? {} };
+    const same = before && JSON.stringify(savedOf(before)) ===
+      JSON.stringify(savedOf(saved));
+    if (same) return;
+    try {
+      this.#registry.put(saved);
+    } catch (error) {
+      this.#error(error, `adding ${id}`);
+      return;
+    }
+    this.#events.emit('devices-changed', { list: this.devices });
+  }
+
+  // The plugin for a device, if it can do what's asked.
+  #pluginFor (device, method) {
+    const plugin = this.#plugins.get(device?.plugin);
+    if (!plugin) throw new TypeError(`No plugin "${device?.plugin}"`);
+    if (typeof plugin[method] !== 'function') {
+      throw new TypeError(`The "${device.plugin}" plugin can't ${method}`);
+    }
+    return plugin;
+  }
+
+  // The hub to hand a plugin: none for one that needs none.
+  #hubFor (plugin) {
+    if (plugin.constructor.needsHub === false) return null;
+    if (!this.#hubReady()) throw lostError();
+    return this.#hub;
+  }
+
+  // Refuses a new name another device already has.
+  #checkName (name, id) {
+    if (name === undefined) return;
+    const other = this.#registry.byName(name);
+    if (other && other.id !== id) {
+      throw new TypeError(`There's already a device called "${name}"`);
+    }
+  }
+
   // A device was heard from: it's online, with this signal strength.
   #heard (id, rssi) {
     const changes = { online: true, lastSeen: this.#clock.now() };
@@ -325,5 +503,71 @@ export class Room {
 function missingError (missing, message) {
   const error = new Error(message);
   error.missing = missing;
+  return error;
+}
+
+
+/**
+ * Splits a device's changes into what goes in its messages and the
+ * settings to clear: tags [] can't be sent, so it clears them instead.
+ *
+ * @param {object} changes
+ * @returns {{messageChanges: object, clear: string[]}}
+ */
+function splitChanges (changes) {
+  const messageChanges = { ...changes };
+  const clear = [];
+  if (Array.isArray(changes.tags) && changes.tags.length === 0) {
+    delete messageChanges.tags;
+    clear.push('tags');
+  }
+  return { messageChanges, clear };
+}
+
+
+/**
+ * Checks a name and tags follow the rule for names, as toMessage does for
+ * filters, so a device can't be given one that can't be reached, and that
+ * they fit what a device keeps: a name of 32 characters, tags of 64 in all
+ * (SM_MAX_NAME and SM_MAX_TAGS in the Arduino library).
+ *
+ * @param {object} changes
+ * @throws {TypeError} a name or tag that isn't one
+ * @throws {RangeError} one too long
+ */
+function settingsCheck (changes) {
+  const filter = {};
+  if (changes.name !== undefined) filter.name = changes.name;
+  if (changes.tags !== undefined) filter.tags = changes.tags;
+  toMessage({ seq: 0, filter, values: {} });
+  if (filter.name?.length > MAX_NAME) {
+    throw new RangeError(`A name is at most ${MAX_NAME} characters`);
+  }
+  if (filter.tags?.join(',').length > MAX_TAGS) {
+    throw new RangeError(`Tags are at most ${MAX_TAGS} characters in all, ` +
+      'with their commas');
+  }
+}
+
+
+/**
+ * The parts of a record a device keeps, to tell whether it changed.
+ *
+ * @param {object} record
+ * @returns {object}
+ */
+function savedOf ({ id, plugin, name, type, tags, nickname, settings }) {
+  return { id, plugin, name, type, tags, nickname, settings };
+}
+
+
+/**
+ * The error for setting up a device with no hub to reach it through.
+ *
+ * @returns {Error} with code 'lost'
+ */
+function lostError () {
+  const error = new Error('The hub is not connected');
+  error.code = 'lost';
   return error;
 }

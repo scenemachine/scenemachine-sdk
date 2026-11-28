@@ -51,9 +51,9 @@
 <main>
   <h1>Hello, LEDs</h1>
   <p class="intro">This page shows effects, like a flame, lightning or
-    scrolling stripes, on a strip of LEDs: a real one running the HelloLeds sketch, a
-    simulated one drawn below, or both at once. The page sends the same
-    state to both, and they show the same pixels.</p>
+    scrolling stripes, on a strip of LEDs: a real one running the HelloLeds
+    sketch, a simulated one drawn below, or both at once. The page sends the
+    same state to both, and they show the same pixels.</p>
 
   <section class="intro">
     <h2>What you need</h2>
@@ -203,7 +203,7 @@ $('connect').onclick = () => sm.connect().catch(error => {
 function loadDevices () {
   const devices = [{
     id: 'simulated-strip', plugin: 'simulated-leds', name: 'simulated-strip',
-    type: 'led', data: { pixels: Number($('pixels').value) },
+    type: 'led', settings: { pixels: Number($('pixels').value) },
   }];
   if (mac) {
     devices.push({

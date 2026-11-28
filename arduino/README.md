@@ -1,24 +1,24 @@
 # The Arduino SDK
 
-> **Partly built.** Here now: the radio layer, the hub firmware, the message parser, the device layer: states, filters, `seq`, acks, reports and events ([Building a device](#building-a-device)), and LED strips with every effect in [EFFECTS.md](../docs/EFFECTS.md#the-list), on RGB strips ([Building an LED device](#building-an-led-device)). Still design, as far as we understand it today: pairing, `who`, RGBW and other LED layouts, and firmware updates. See the [roadmap](../ROADMAP.md).
+> **Partly built.** Here now: the radio layer, the hub firmware, the message parser, the device layer: states, filters, `seq`, acks, reports and events ([Building a device](#building-a-device)), LED strips with every effect in [EFFECTS.md](../docs/EFFECTS.md#the-list), on RGB strips ([Building an LED device](#building-an-led-device)), and pairing and settings ([Pairing and settings](#pairing-and-settings)). Still design, as far as we understand it today: RGBW and other LED layouts, and firmware updates. See the [roadmap](../ROADMAP.md).
 
 The Arduino library for building Scene Machine devices and the hub on ESP32 boards, and the reference for anyone building a device another way. Anything that can read a line of text and do the right thing can be a device ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 4).
 
 ## What a device does
 
 - **Parse one message**, `key=value` parts of up to 195 characters in all, ([MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md)), small enough for an AVR Nano, with the same readable keys as JavaScript (`effect`, `colors`, `starts`, ...).
-- **Read lists** with one routine, by walking a value's commas in place with no memory set aside. The same routine reads the tags in `toTags=` and in a pair message, and color and position lists in values. A single value is a one-item list.
-- **Match the filter keys** `toName`, `toType` and `toTags` (all of them) against what it stored at pairing. Ignore the message if any present key doesn't match. No filter keys means every device.
+- **Read lists** with one routine, by walking a value's commas in place with no memory set aside. The same routine reads the tags in `toTags=` and in its settings, and color and position lists in values. A single value is a one-item list.
+- **Match the filter keys** `toName`, `toType` and `toTags` (all of them) against its name, type and tags. Ignore the message if any present key doesn't match. No filter keys means every device.
 - **Apply a `seq` only if it's newer** than the last applied. Store the last applied per hub, and start fresh when paired. Keep it in a 64-bit number (`uint64_t`): a `seq` can go up to 999,999,999,999, so 32 bits would overflow in 2039.
 - **Replace its state** with the message's values, defaults for the rest. Run `fade` locally, so transitions are smooth.
 - **Turn colors into its own LEDs:** a color (`ff8800`) or a white (`2700k`), scaled by `brightness`, mapped to however it's built: RGB, RGBW with a known white temperature, or warm and cool whites. Helpers in the library do the math (`rgbToRgbw()`, `kelvinToRgb()`); the device's LED layout is a setting in its sketch ([MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md#color-and-white)).
-- **Read positions** given as `50%` against its own LED count (`floor(percent × numLeds / 100)`, ranges half-open), and plain numbers as pixel indexes.
+- **Read positions** given as `50%` against its own LED count (`floor(percent × numLeds / 100)`, ranges half-open), or the whole longer strip's if it has a window, and plain numbers as pixel indexes.
 - **Answer `ack=1`** with `ack=<seq>&name=<name>`.
 - **Shrug off lines it doesn't understand** on its USB serial port, `hub status` in particular: the SDK sends it to every board it may use, to find the hub ([HUB.md](../docs/HUB.md#the-usb-link)). A device may answer with an error line, or say nothing; it must not act on it.
 - **Send events** (`evt=solved&es=<n>`) when something happens, and resend each until the hub answers `got=<n>`: every 250 ms for 2 s, then every 2 s, keeping up to 8 in order ([MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md#messages-from-devices)).
 - **Send reports** (`rep=1&...`, all current values) whenever one changes, and again with each status.
-- **Answer `who`** with its id, kind, board, firmware, and whether it's paired (and to whom).
-- **Store its name, type, tags and hub id** from a pair message, in flash so they survive a power cut, and obey only that hub ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 12). They're what the device matches `toName`, `toType` and `toTags` against, so a device that hasn't been paired, or was reset, acts only on lines with no filter. It reports them in its `who` answer and status, so the SDK can resend them if they've drifted from the room's saved list.
+- **Answer `who`** with its nickname, board, library version, type, and whether it's paired here, elsewhere (and the room), or not at all, then its settings ([MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md#setting-devices-up)).
+- **Keep its pairing and settings** in flash, so they survive a power cut and a reflash: the hub's MAC and room from a pair message, and the name, tags and other settings the page sets. Once paired, obey only that hub ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 12). The page keeps none of it: it learns the room from the devices' answers.
 - **Take firmware** in acked chunks, check the signature, switch, and fall back if the new image doesn't check in.
 - **Report on itself:** firmware version, signal, missed sequence numbers, uptime, reset reason.
 
@@ -52,7 +52,9 @@ arduino/
     SceneMachineHub.*      the hub: the USB protocol and the radio pipe
     SceneMachineUsb.*      which kind of USB the board has, and a USB fix
     SceneMachineMessage.*  reads one message
-    SceneMachineDevice.*   a device: states, filters, acks, reports, events
+    SceneMachineDevice.*   a device: states, filters, acks, reports, events,
+                           pairing and settings
+    SceneMachineNames.*    every board's nickname, made from its MAC
     SceneMachineMath.*     FastLED's 8-bit math: waves, noise, blends
     SceneMachineEffects.*  the list of effects, and the layers that fade between them
     effects/               one file for each effect, and the tools they share
@@ -69,6 +71,8 @@ arduino/
     message_dump.cpp       the parser, built on a computer for message_test.py
     effects_test.py        checks the effects against the shared frames
     effects_dump.cpp       the effects, built on a computer for effects_test.py
+    names_test.py          checks the nicknames against the shared words
+    names_dump.cpp         the nicknames, built on a computer for names_test.py
     EventTest/             a test tool: sends an event every 3 seconds
 ```
 
@@ -110,8 +114,8 @@ void loop() {
 
 | Call | What it does |
 |---|---|
-| `me.setName("hello")`, `me.setType("led")`, `me.setTags("odd,over")` | Who this device is, for the page's filters. Letters, digits, `.`, `_` and `-`; matched exactly, capitals and all. Until pairing ([roadmap](../ROADMAP.md), milestone 7), these are the device's name, type and tags. |
-| `me.begin()` | Starts the radio and the USB serial port (115200 baud), and prints the name and MAC. |
+| `me.setName("hello")`, `me.setType("led")`, `me.setTags("odd,over")` | Who this device is, for the page's filters. Letters, digits, `.`, `_` and `-`; matched exactly, capitals and all. The type is fixed; the name and tags are only defaults, until the page sets its own ([Pairing and settings](#pairing-and-settings)). With no name, a device goes by its nickname. |
+| `me.begin()` | Starts the radio and the USB serial port (115200 baud), reads its pairing and settings from flash, and prints its name, nickname and MAC. |
 | `me.newState()` | Does the device's work: reads the radio and Serial, checks each message's filter and `seq`, acks, resends events, sends reports. Call it every loop. True once per new state. |
 | `me["lit"]` | A value of the current state. It turns into whatever it's assigned to: `bool` (1 is true; 0, a word or missing is false), whole numbers, `float`, or `const char *` (missing is `""`). `.exists()`, `.is("flame")`, `.count()` and `.item(i)` for lists, and `.toColor(rgb)` for `rrggbb`, are in [SceneMachineMessage.h](src/SceneMachineMessage.h). |
 | `me.report("pressed", pressed)` | How something is now: a `bool`, a number, or a word. Call it as often as you like; a message (`rep=1&pressed=1`, with every reported key) goes out only when a value changes, at most every 20 ms, and again every 5 seconds. Up to 8 keys. |
@@ -150,11 +154,11 @@ SceneMachineDevice me;
 SceneMachineLeds leds;
 
 void setup() {
-  me.setName("my-hello-leds");
   me.setType("led");
   leds.setPin(4);              // the strip's data wire
   leds.setPixels(3);           // how many pixels it has
   leds.setLayout("grb");       // most strips; if red shows as green, "rgb"
+  leds.begin(me);              // the page can change these
   me.begin();
 }
 
@@ -168,7 +172,10 @@ void loop() {
 
 | Call | What it does |
 |---|---|
-| `leds.setPin(4)`, `leds.setPixels(3)`, `leds.setLayout("grb")` | Where the strip is, how long, and the order it takes its colors in. Set when the sketch runs, so one firmware drives any strip, from a 3-pixel candle to a room. |
+| `leds.setPin(4)`, `leds.setPixels(3)`, `leds.setLayout("grb")` | Where the strip is, how long, and the order it takes its colors in (any order of `r`, `g` and `b`). Set when the sketch runs, so one firmware drives any strip, from a 3-pixel candle to a room. |
+| `leds.setReversed(true)` | The strip runs the other way: its last pixel shows what an effect draws first, so a strip installed from the other end scrolls the same way round a room as its neighbors. |
+| `leds.setWindow(150, 400)` | This strip is part of a longer one, made of several strips on their own boards: here, pixels 150 on of a 400-pixel run, so a gradient runs once round the room. Each board times its effects from when it heard the state, so after many minutes their clocks may drift a little apart (to watch for). |
+| `leds.begin(me)` | Makes the length, color order, power limit, reversed and window settings the page can change ([Pairing and settings](#pairing-and-settings)), with the values above as defaults, and flashes the strip white when the page asks the device to blink. Call it after the setters, before `me.begin()`. |
 | `leds.setState(me)` | Starts showing the state: its `effect`, colors and levels, fading in over what's showing for `fade` milliseconds. An unknown effect is ignored, with a note on Serial. A state that looks just like the one showing changes nothing, so the page's repeats don't restart a throb. |
 | `leds.setPowerLimit(12000)` | The most current the strip may draw, in milliamps; a frame that would draw more is dimmed evenly until it fits. For long strips: 419 pixels of full white draw 18 to 25 A. Leave headroom (12000 for a 15 A supply). It's an estimate for 5 V WS2812s; no limit unless set. |
 | `leds.draw()` | Draws a frame if one is due, at most 30 a second, and otherwise returns at once. Call it every loop. |
@@ -180,6 +187,20 @@ void loop() {
 **Sending never stalls the loop.** The device's radio packets wait in a small queue, and go out one at a time as the radio finishes each, so a report or event never makes a flame hitch.
 
 Each effect is a file in `src/effects/`, listed in `SceneMachineEffects.cpp`, with the steps for adding one ([EFFECTS.md, "Adding an effect"](../docs/EFFECTS.md#adding-an-effect)). They're built on FastLED's 8-bit math (`SceneMachineMath.cpp`, copied under FastLED's MIT license so a sketch doesn't need FastLED, and checked against FastLED itself on a board). Their JavaScript twins are in [`js/effects/`](../js/effects/).
+
+### Pairing and settings
+
+A board needs no button and no rebuild to join a room. Fresh from flashing, it goes by its nickname, three words made from its MAC (`cheerful-coral-ghost`), and obeys any hub. A room setup page ([`examples/04-room-setup/`](../examples/04-room-setup/)) finds it, makes it blink, claims it for the hub's room, and sets its name, tags and settings. The board keeps them all in flash, and obeys only that hub from then on. The library does all of it inside `newState()`; the messages are in [MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md#setting-devices-up).
+
+| Call | What it does |
+|---|---|
+| `me.addSetting("threshold", 40)` | A setting of the sketch's own, which the page can change: a key of a letter then letters or digits, and a default, a number or a word (or a list of them). Up to 12 settings in all, counting the name, tags and a strip's five. What the page sets is kept, and wins over the default. |
+| `me.setting("threshold")` | A setting's value now, converting like a state's values: `long t = me.setting("threshold");`. |
+| `me.settingsVersion()` | A number that goes up whenever a setting changes, for code that keeps its own copy of one. |
+| `me.blinking()` | Whether the page asked it to blink, for 3 seconds. `SceneMachineLeds` flashes by itself; another device can light or buzz something while it's true. |
+| `me.paired()`, `me.name()`, `me.nickname()` | Whether it's in a room, the name it goes by now, and its nickname. |
+
+**The sketch's values are defaults.** What the sketch sets is where a board starts. Once the page sets a value, it's kept in flash and wins, through power cuts and reflashes; a newer sketch's default still reaches any setting the page never changed. Unpairing puts every setting back to the sketch's. A board can be unpaired by hand, too: type `unpair=1` in the Serial Monitor.
 
 ### Building the hub
 
@@ -216,6 +237,12 @@ python3 arduino/tests/effects_test.py
 
 It plays every case in [`docs/test-vectors/effects.json`](../docs/test-vectors/README.md#effectsjson), states arriving at set times, and checks every frame pixel for pixel, plus a sample of every math function. The JavaScript tests check the simulator against the same table. After changing an effect on purpose, `--write` puts the new frames in the table; look over the diff before committing it.
 
+And the nicknames, whose words must be the JavaScript's, in the same order:
+
+```
+python3 arduino/tests/names_test.py
+```
+
 Compile every sketch, examples and test tools, for every hub family (needs `arduino-cli` and the esp32 core):
 
 ```
@@ -240,10 +267,10 @@ For a device, flash HelloDevice and try everything on [`examples/02-hello-device
 
 ## Open questions
 
-- The exact keys of `who`, pairing, unpairing and firmware-chunk messages (settled with pairing and updates).
+- The exact keys of firmware-chunk messages (settled with updates).
 - The other effects, and RGBW and warm-and-cool-white strips ([EFFECTS.md](../docs/EFFECTS.md)).
 - **Long strips:** 1000 pixels take 30 ms to send on the wire (40 ms for RGBW), so a strip much past 1000 draws fewer than 30 frames a second; several pins at once would fix that. The RMT sends in the background, refilled from an interrupt every few dozen bits. Busy radio traffic could delay that interrupt and garble a frame: to test on a long strip, and the S3's RMT can use DMA if it does.
 - **Cheaper frames for long strips.** Working out 1000 pixels' colors takes the loop 1 to 12 ms a frame, measured: `solid` about 1 ms; `flame` 3 ms on an S3, 4 ms on a C6; mid-fade over three layers, 8 ms on an S3 and 12 ms on a C6. On a C6: `sparkle` about 4 ms, `lightning` about 10 ms, `stripes` 13 ms with hard edges and 17 ms blended and scrolling. Every layer works out every pixel, redoing what's the same for the whole frame: `solid` and `throb` are one color on every pixel; `stripes` sorts its bands for each pixel, and `lightning` replays its burst. Working those out once a frame (a cache inside the effect, which changes no pixel) would cut most of it; a frame could also be worked out a slice at a time over several loops.
 - **Unknown effects** are only noted on Serial; a device should report them, so a page can say so (EFFECTS.md, "Notes from today's firmware").
-- **States from a second page:** a device keeps the last `seq` it applied, from whichever page sent it. A page whose clock is behind sends lower numbers, and is ignored until the device restarts. Pairing stores `seq` per hub, which may be enough.
+- **States from a second page:** a device keeps the last `seq` it applied, from whichever page sent it. A page whose clock is behind sends lower numbers, and is ignored until the device restarts. Pairing starts `seq` fresh, and a paired device hears only its hub, which may be enough.
 - The hub firmware's version scheme, and how a hub reports that it's out of date.

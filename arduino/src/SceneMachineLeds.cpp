@@ -31,32 +31,101 @@ static const uint32_t BLUE_MA = 15;
 static const uint32_t DARK_MA = 1;
 
 
+void SceneMachineLeds::begin(SceneMachineDevice &me) {
+  me_ = &me;
+  me.addSetting("pixels", (long)count_);
+  me.addSetting("order", layout_);
+  me.addSetting("power", (long)powerLimit_);
+  me.addSetting("reversed", reversed_ ? 1 : 0);
+  if (windowTotal_ == 0) {
+    me.addSetting("window", 0);
+  } else {
+    char window[16];
+    snprintf(window, sizeof(window), "%u,%u", windowStart_, windowTotal_);
+    me.addSetting("window", window);
+  }
+  settingsVersion_ = me.settingsVersion() - 1;   // read them at the start
+}
+
+
+/**
+ * Takes the strip's settings from the device, after the page changed one.
+ * A value that doesn't make sense, like 0 pixels or a layout of "xyz",
+ * leaves that one as it was.
+ */
+void SceneMachineLeds::readSettings() {
+  settingsVersion_ = me_->settingsVersion();
+  long pixels = me_->setting("pixels").toInt();
+  if (pixels > 0 && pixels <= SM_MAX_PIXELS && pixels != count_) {
+    setPixels(pixels);
+  }
+  setLayout(me_->setting("order").text());
+  long power = me_->setting("power").toInt();
+  if (power >= 0) powerLimit_ = power;
+  setReversed(me_->setting("reversed").toBool());
+  SceneMachineValue window = me_->setting("window");
+  long start = window.item(0).toInt();
+  long total = window.item(1).toInt();
+  if (window.count() == 2 && start >= 0 && total > 0 &&
+      total <= 65535 && start < total) {
+    setWindow(start, total);
+  } else {
+    setWindow(0, 0);
+  }
+}
+
+
 void SceneMachineLeds::setPin(int pin) {
   pin_ = pin;
   stop();
 }
 
 
+/**
+ * A strip keeps showing what it was last sent, so when it's made shorter,
+ * the pixels past its new end are sent black first, once, or they'd stay
+ * lit (as they would while counting a strip's length down).
+ */
 void SceneMachineLeds::setPixels(uint16_t count) {
+  if (started_ && count < count_) {
+    rmt_tx_wait_all_done(channel_, 100);
+    memset(pixels_, 0, count_ * 3);
+    rmt_transmit_config_t once = {};
+    if (rmt_transmit(channel_, encoder_, pixels_, count_ * 3, &once) ==
+        ESP_OK) {
+      sending_ = true;
+    }
+  }
   count_ = count;
-  stop();
+  stop();                         // waits for the black frame to go out
 }
 
 
 bool SceneMachineLeds::setLayout(const char *layout) {
-  if (strcmp(layout, "grb") == 0) {
-    order_[0] = 1;
-    order_[1] = 0;
-    order_[2] = 2;
-  } else if (strcmp(layout, "rgb") == 0) {
-    order_[0] = 0;
-    order_[1] = 1;
-    order_[2] = 2;
-  } else {
-    return false;
-  }
+  if (strlen(layout) != 3) return false;
+  const char *red = strchr(layout, 'r');
+  const char *green = strchr(layout, 'g');
+  const char *blue = strchr(layout, 'b');
+  if (!red || !green || !blue) return false;
+  order_[0] = red - layout;
+  order_[1] = green - layout;
+  order_[2] = blue - layout;
+  strcpy(layout_, layout);
   drawn_ = false;
   return true;
+}
+
+
+void SceneMachineLeds::setReversed(bool reversed) {
+  if (reversed != reversed_) drawn_ = false;
+  reversed_ = reversed;
+}
+
+
+void SceneMachineLeds::setWindow(uint16_t start, uint16_t total) {
+  if (start != windowStart_ || total != windowTotal_) drawn_ = false;
+  windowStart_ = total ? start : 0;
+  windowTotal_ = total;
 }
 
 
@@ -181,6 +250,7 @@ void SceneMachineLeds::holdToPowerLimit(uint32_t red, uint32_t green,
 
 
 void SceneMachineLeds::draw() {
+  if (me_ && me_->settingsVersion() != settingsVersion_) readSettings();
   if (pin_ < 0 || count_ == 0 || failed_) return;
   if (!started_ && !start()) return;
 
@@ -192,13 +262,29 @@ void SceneMachineLeds::draw() {
   frameAt_ = now;
   drawn_ = true;
 
+  // A blink flashes white over everything, then the effect comes back.
+  bool blinking = me_ && me_->blinking();
+  bool lit = blinking && (now / SM_BLINK_FLASH_MS) % 2 == 0;
+  if (blinked_ && !blinking) drawn_ = false;
+  blinked_ = blinking;
+
+  // Where each pixel is, to the effect: counted from the other end if the
+  // strip is reversed, and from the window's start in a longer strip.
+  uint16_t total = windowTotal_ ? windowTotal_ : count_;
+
   uint32_t began = micros();
   layers_.tidy(now);
   uint32_t red = 0;
   uint32_t green = 0;
   uint32_t blue = 0;
   for (uint16_t i = 0; i < count_; i++) {
-    SceneMachineColor c = layers_.draw(now, i, count_);
+    uint16_t place = windowStart_ + (reversed_ ? count_ - 1 - i : i);
+    SceneMachineColor c;
+    if (lit) {
+      c = SceneMachineColor(255, 255, 255);
+    } else if (!blinking) {
+      c = layers_.draw(now, place, total);
+    }
     uint8_t *pixel = pixels_ + i * 3;
     pixel[order_[0]] = c.r;
     pixel[order_[1]] = c.g;

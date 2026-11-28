@@ -8,9 +8,11 @@
  * copies, never the records themselves, so a page that changes a device object
  * it was given can't quietly change what the SDK believes.
  *
- * - A device record describes one device. Some fields are saved by your page
- *   (id, plugin, name, type, tags, data); others are live, reported as the
- *   SDK hears from the device (online, rssi, lastSeen, firmware, reported).
+ * - A device record describes one device. Some fields describe the device
+ *   itself (id, plugin, name, type, tags, nickname, settings, data); others
+ *   are live, as the SDK hears from the device (online, rssi, lastSeen,
+ *   firmware, reported). A page loads the first kind with loadDevices(),
+ *   or the SDK learns them from the devices, by asking who's there.
  * - A filter picks devices: { type: 'strip', tags: ['odd'] } means "strips
  *   tagged odd". Every field given must match, and every tag listed. {} picks
  *   every device.
@@ -21,7 +23,9 @@
  * accident.
  */
 
-const SAVED_FIELDS = ['id', 'plugin', 'name', 'type', 'tags', 'data'];
+const SAVED_FIELDS = [
+  'id', 'plugin', 'name', 'type', 'tags', 'nickname', 'settings', 'data',
+];
 
 export class Registry {
   #records = new Map();   // id -> record
@@ -49,24 +53,49 @@ export class Registry {
         throw new TypeError(`Two devices are called "${saved.name}"`);
       }
       names.add(saved.name);
-      next.set(saved.id, {
-        id: saved.id,
-        plugin: saved.plugin,
-        name: saved.name,
-        type: saved.type ?? null,
-        tags: [...(saved.tags ?? [])],
-        data: structuredClone(saved.data ?? {}),
-        online: false,
-        rssi: null,
-        lastSeen: null,
-        firmware: null,
-        reported: {},
-      });
+      next.set(saved.id, newRecord(saved));
     }
     this.#records = next;
     for (const id of this.#latest.keys()) {
       if (!next.has(id)) this.#latest.delete(id);
     }
+  }
+
+  /**
+   * Adds a device, or replaces what's known about one already here (by
+   * id), keeping its live fields.
+   *
+   * @param {object} saved needs id, plugin and name
+   * @returns {object} a copy of the record
+   * @throws {TypeError} if another device already has its name
+   */
+  put (saved) {
+    for (const record of this.#records.values()) {
+      if (record.name === saved.name && record.id !== saved.id) {
+        throw new TypeError(`There's already a device called "${saved.name}"`);
+      }
+    }
+    const before = this.#records.get(saved.id);
+    const record = newRecord(saved);
+    if (before) {
+      for (const field of ['online', 'rssi', 'lastSeen', 'firmware',
+        'reported']) {
+        record[field] = before[field];
+      }
+    }
+    this.#records.set(saved.id, record);
+    return structuredClone(record);
+  }
+
+  /**
+   * Takes a device out of the list.
+   *
+   * @param {string} id
+   * @returns {boolean} whether it was there
+   */
+  remove (id) {
+    this.#latest.delete(id);
+    return this.#records.delete(id);
   }
 
   // Copies of every record, live fields included.
@@ -156,6 +185,31 @@ export class Registry {
     Object.assign(record, structuredClone(changes));
     return structuredClone(record);
   }
+}
+
+
+/**
+ * A full record from saved fields, its live fields not yet known.
+ *
+ * @param {object} saved
+ * @returns {object}
+ */
+function newRecord (saved) {
+  return {
+    id: saved.id,
+    plugin: saved.plugin,
+    name: saved.name,
+    type: saved.type ?? null,
+    tags: [...(saved.tags ?? [])],
+    nickname: saved.nickname ?? null,
+    settings: structuredClone(saved.settings ?? {}),
+    data: structuredClone(saved.data ?? {}),
+    online: false,
+    rssi: null,
+    lastSeen: null,
+    firmware: null,
+    reported: {},
+  };
 }
 
 

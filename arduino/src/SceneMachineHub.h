@@ -64,7 +64,7 @@
 // The longest request line: an espnow request with a full packet.
 #define SM_HUB_MAX_REQUEST 300
 
-// The radio channel, until setup picks one (ROADMAP.md, milestone 7).
+// The radio channel, until setup picks one (ROADMAP.md, milestone 9).
 #define SM_HUB_CHANNEL 1
 
 
@@ -107,11 +107,13 @@ class SceneMachineHub {
   void passOnHeard();
   void watchUsb();
   void report(const char *id);
+  void setRoom(const char *id, const char *room, size_t len);
   void answerError(const char *id, const char *error);
   void writeLine(const char *text, size_t len);
 
   SceneMachineRadio radio_;
   bool radioOk_ = false;
+  char room_[33] = "";            // the room it belongs to, or ""
   Job jobs_[SM_HUB_QUEUE];
   uint32_t nextOrder_ = 0;
   int sendingJob_ = -1;           // which job the radio has, or -1

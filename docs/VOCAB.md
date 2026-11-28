@@ -57,9 +57,12 @@ What each word means in these docs. When a word here is used elsewhere, it means
 
 ## Setting up
 
-- **Discover:** ask every plugin for devices in range that aren't in the room yet.
+- **Discover:** ask who's there: every device in range answers, saying whether it's in this room, another, or none.
 - **Identify:** make one device blink, so you know which physical device it is.
-- **Pair:** add a device to the room. It stores its name, type, tags and its hub's id, and from then on obeys only that hub.
+- **Pair:** add a device to the room, with no button on the device. It keeps its hub's MAC and the room's name, and from then on obeys only that hub. **Unpair** lets it go.
+- **Nickname:** the name every board has from the start, three words made from its MAC, like `cheerful-coral-ghost` ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#nicknames)). A device goes by it until it's given a name.
+- **Setting:** something about a device the page can change and the device keeps in flash: its name and tags, a strip's `pixels`, `order`, `power`, `reversed` and `window`, or a sketch's own (`me.addSetting()`). The sketch gives each one's default; what the page sets wins. **Keep** means writing them to flash, so they last; a setting can be changed without keeping it, to try it out.
+- **Window:** where one strip sits in a longer run made of several, each on its own board: its start and the run's whole length, so effects draw across the whole run.
 - **Hub identity:** the name, room id and landing page a hub stores, so it shows up under its room's name and the SDK can tell it's the right hub ([HUB.md](HUB.md#the-hubs-identity)).
 - **Manifest:** the small JSON file listing the latest firmware for each kind of device and board ([Firmware updates](../js/README.md#firmware-updates)).
 

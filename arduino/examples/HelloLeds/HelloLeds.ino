@@ -8,7 +8,12 @@
  *
  * Wiring: a WS2812 strip (NeoPixels) with its data wire on LED_PIN, its
  * 5V and GND to the board's. Three pixels make a candle; a longer strip
- * works the same, by changing PIXELS.
+ * works the same.
+ *
+ * Its name, tags, length and the rest can be set from the room setup page
+ * (examples/04-room-setup/), with no rebuild: the values below are only
+ * where it starts. Until the page names it, it goes by its nickname, made
+ * from its MAC, like cheerful-coral-ghost.
  *
  * A few words:
  * - Effect: what the LEDs show, like flame, with its colors and speed
@@ -29,15 +34,14 @@ SceneMachineLeds leds;         // its strip
 
 
 void setup() {
-  me.setName("my-hello-leds");    // what the page calls it
-  me.setType("led");
-  me.setTags("candle");        // the page reaches every candle by this tag
+  me.setType("led");           // what it is: the page reaches every "led"
   leds.setPin(LED_PIN);
   leds.setPixels(PIXELS);
   leds.setLayout("grb");       // most strips; if red shows as green, "rgb"
   // A long strip on its own supply: the most it may draw, in milliamps,
   // with some headroom (12000 for a 15 A supply).
   // leds.setPowerLimit(12000);
+  leds.begin(me);              // the page can change all of these
   me.begin();                  // start listening, and print this board's MAC
 }
 

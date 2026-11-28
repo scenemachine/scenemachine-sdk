@@ -90,6 +90,18 @@ export class Hub {
     });
   }
 
+  /**
+   * Sends one of the hub's own requests, like `room=choshu-north`, and
+   * waits for its answer: the report, for the requests that change it.
+   *
+   * @param {string} text what follows `hub id=<n> `
+   * @returns {Promise<object>}
+   * @throws {Error} code 'hub-error' (with hubError) or 'lost'
+   */
+  command (text) {
+    return this.#request('hub', text);
+  }
+
   // Whether a hub is connected and has answered.
   get connected () {
     return this.#ready;

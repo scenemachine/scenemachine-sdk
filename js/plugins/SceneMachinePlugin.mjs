@@ -19,15 +19,33 @@
  * - listen() reads what devices send back: acks, events ("something
  *   happened", which this plugin answers with got= so the device stops
  *   resending) and reports ("how things are now").
+ * - discover(), identify(), pair(), unpair() and configure() set devices
+ *   up, for a room setup page: who's there, blink, claim one for the room,
+ *   let one go, and change its settings (docs/MESSAGE_FORMAT.md, "Setting
+ *   devices up"). Devices keep their own name, tags and settings, so
+ *   asking who's there is how the SDK learns a room's devices.
  *
  * Messages are built and read by js/internal/message.mjs
  * (docs/MESSAGE_FORMAT.md).
  */
 
-import { toMessage, fromMessage, encodeMessage } from '../internal/message.mjs';
+import {
+  toMessage, fromMessage, encodeMessage, decodeMessage,
+} from '../internal/message.mjs';
+import { nextSeq } from '../internal/seq.mjs';
 
 // How often a confirmed message is resent while waiting for an ack.
 export const RESEND_MS = 250;
+
+// How long a device may wait to answer `who` (SM_WHO_SPREAD_MS on the
+// device), and how long discover() listens by default: that and a little.
+export const WHO_SPREAD_MS = 1000;
+export const DISCOVER_MS = 1500;
+
+// How long pair(), unpair() and configure() wait for the device's answer,
+// and how often they ask again meanwhile.
+export const SETUP_MS = 3000;
+export const SETUP_RESEND_MS = 500;
 
 // How many recent event numbers to remember per device, to drop repeats.
 const EVENT_MEMORY = 16;
@@ -39,6 +57,10 @@ export class SceneMachinePlugin {
   #waiting = new Map();   // `${mac}|${seq}` -> resolve, for confirms
   #acked = new Set();     // acks that arrived before anyone waited
   #recentEvents = new Map();   // mac -> recent es numbers
+  #lastWho = -1;
+  #heard = new Map();     // mac -> what it said of itself: { iam, settings }
+  #parts = new Map();     // mac -> settings parts, while they arrive
+  #setupWaiters = new Set();   // fn(mac, kind), for pair() and the rest
 
   /**
    * Sends one state to some of our devices.
@@ -81,6 +103,10 @@ export class SceneMachinePlugin {
    */
   listen (hub, room) {
     hub.espnow.on('message', ({ from, rssi, message }) => {
+      if (isSetupAnswer(message)) {
+        this.#gotSetup(from, message, room);
+        return;
+      }
       if (!room.known(from)) return;
       let heard;
       try {
@@ -96,6 +122,199 @@ export class SceneMachinePlugin {
       if (heard.evt !== undefined) this.#gotEvent(hub, room, from, heard);
       if (heard.rep !== undefined) room.report(from, heard.values);
     });
+  }
+
+  /**
+   * Asks who's there, and listens for the answers. Every one of our
+   * devices in range answers, whichever room it's in, saying which.
+   *
+   * @param {object} hub
+   * @param {object} options
+   * @param {number} [options.timeoutMs] how long to listen
+   * @param {object} options.clock
+   * @returns {Promise<object[]>} what each device said of itself: { id,
+   *   plugin, nickname, name, type, tags, settings, board, firmware,
+   *   paired ('here', 'other' or 'none'), room }
+   */
+  async discover (hub, { timeoutMs = DISCOVER_MS, clock }) {
+    const who = nextSeq(clock.now(), this.#lastWho);
+    this.#lastWho = who;
+    const since = new Set();
+    const note = mac => since.add(mac);
+    this.#setupWaiters.add(note);
+    try {
+      await hub.espnow.broadcast(encodeMessage({ who }));
+      await clock.sleep(timeoutMs);
+    } finally {
+      this.#setupWaiters.delete(note);
+    }
+    return [...since].map(mac => this.#found(mac)).filter(Boolean);
+  }
+
+  /**
+   * Makes a device blink for a few seconds, so a person can see which it
+   * is. Any of our devices blinks for any hub, paired or not.
+   *
+   * @param {object} hub
+   * @param {object} device a record, or what discover() found
+   */
+  async identify (hub, device) {
+    await hub.espnow.send(device.id, encodeMessage({ blink: 1 }));
+  }
+
+  /**
+   * Claims a device for this hub's room. A device in another room accepts
+   * too: the page should ask first.
+   *
+   * @param {object} hub
+   * @param {object} found what discover() found
+   * @param {object} options
+   * @param {string} [options.room] the hub's room, for the device to keep
+   * @param {object} options.clock
+   * @returns {Promise<object>} the device as it now says it is
+   */
+  async pair (hub, found, { room, clock }) {
+    const message = encodeMessage(room ? { pair: 1, room } : { pair: 1 });
+    return this.#setup(hub, clock, found.id, [message], 'here');
+  }
+
+  /**
+   * Lets a device go: it belongs to no room, and every setting is back to
+   * the sketch's default.
+   *
+   * @param {object} hub
+   * @param {object} device
+   * @param {object} options
+   * @param {object} options.clock
+   * @returns {Promise<object>} the device as it now says it is
+   */
+  async unpair (hub, device, { clock }) {
+    return this.#setup(hub, clock, device.id, [encodeMessage({ unpair: 1 })],
+      'none');
+  }
+
+  /**
+   * Changes some of a device's settings: name, tags, and its own (a strip's
+   * pixels, order, power, reversed and window). They apply at once; with
+   * keep, the device also writes them to flash, so they last.
+   *
+   * @param {object} hub
+   * @param {object} device
+   * @param {object} changes the settings to change, by key
+   * @param {object} options
+   * @param {boolean} [options.keep] keep them, and any made before
+   * @param {string[]} [options.reset] settings to put back to the defaults
+   * @param {string[]} [options.clear] settings to empty: only tags can be
+   * @param {object} options.clock
+   * @returns {Promise<object>} the device as it now says it is
+   */
+  async configure (hub, device, changes,
+    { keep = false, reset = [], clear = [], clock }) {
+    const messages = settingsMessages(changes, { keep, reset, clear });
+    return this.#setup(hub, clock, device.id, messages);
+  }
+
+  /**
+   * Sends setup messages to one device, in turn, and the last again until
+   * the device answers it with its settings, or time runs out. With paired,
+   * the settings count only after an `iam` saying it's paired so: pairing
+   * is answered with both, and settings still on their way from before
+   * mustn't be taken for the answer.
+   *
+   * @param {string} [paired] 'here' or 'none'
+   * @returns {Promise<object>} what the device found says of itself
+   * @throws {Error} code 'no-answer'
+   */
+  async #setup (hub, clock, mac, messages, paired) {
+    let done = null;
+    let iamSeen = paired === undefined;
+    const answered = new Promise(resolve => {
+      done = (from, said) => {
+        if (from !== mac) return;
+        if (said.kind === 'iam' && paired !== undefined) {
+          iamSeen = said.paired === paired;
+        } else if (said.kind === 'cfg' && iamSeen) {
+          resolve(true);
+        }
+      };
+    });
+    this.#setupWaiters.add(done);
+    try {
+      const deadline = clock.now() + SETUP_MS;
+      for (const [i, message] of messages.entries()) {
+        const last = i === messages.length - 1;
+        while (clock.now() < deadline) {
+          await hub.espnow.send(mac, message);
+          if (!last) break;
+          const wait = Math.min(SETUP_RESEND_MS, deadline - clock.now());
+          const timeout = clock.sleep(wait).then(() => false);
+          if (await Promise.race([answered, timeout])) return this.#found(mac);
+        }
+      }
+    } finally {
+      this.#setupWaiters.delete(done);
+    }
+    const error = new Error(`No answer from ${mac}`);
+    error.code = 'no-answer';
+    throw error;
+  }
+
+  /**
+   * An `iam` or settings message from a device, in a room or not. Settings
+   * come in parts (`cfg=1&of=2`); they count once all have come.
+   */
+  #gotSetup (from, message, room) {
+    let said;
+    try {
+      said = decodeMessage(message);
+    } catch (error) {
+      room.error(error, `a message from ${from}`);
+      return;
+    }
+    const known = this.#heard.get(from) ?? { iam: null, settings: null };
+    let kind;
+    if (said.iam !== undefined) {
+      known.iam = said;
+      kind = 'iam';
+    } else {
+      const parts = said.cfg === 1 ? [] : (this.#parts.get(from) ?? []);
+      parts[said.cfg - 1] = said;
+      this.#parts.set(from, parts);
+      if (parts.filter(Boolean).length < said.of) return;
+      this.#parts.delete(from);
+      known.settings = Object.assign({}, ...parts.map(
+        ({ cfg, of, ...rest }) => rest));
+      kind = 'cfg';
+    }
+    this.#heard.set(from, known);
+    if (room.known(from)) room.heard(from);
+    const found = this.#found(from);
+    for (const fn of this.#setupWaiters) fn(from, { ...said, kind });
+    if (found && kind === 'cfg') room.setUp?.(found);
+  }
+
+  /**
+   * What a device has said of itself, as discover() gives it, or null if
+   * it hasn't said both who it is and its settings yet.
+   */
+  #found (mac) {
+    const known = this.#heard.get(mac);
+    if (!known?.iam || !known.settings) return null;
+    const { iam, board, lib, paired, room, type } = known.iam;
+    const { name, tags, ...settings } = known.settings;
+    return {
+      id: mac,
+      plugin: SceneMachinePlugin.id,
+      nickname: String(iam),
+      name: String(name ?? iam),
+      type: type === undefined ? null : String(type),
+      tags: tags === undefined ? [] : [tags].flat().map(String),
+      settings,
+      board: board ?? null,
+      firmware: lib === undefined ? null : String(lib),
+      paired: paired ?? 'none',
+      room: room === undefined ? null : String(room),
+    };
   }
 
   /**
@@ -162,4 +381,75 @@ export class SceneMachinePlugin {
     this.#recentEvents.set(from, recent);
     room.event(from, heard.evt, heard.values);
   }
+}
+
+
+/**
+ * Whether a device's message says who it is (iam=) or how it's set
+ * (cfg=1&of=2). Devices put that key first, but a message's keys can come
+ * in any order, so it's read to be sure.
+ *
+ * @param {string} message
+ * @returns {boolean}
+ */
+function isSetupAnswer (message) {
+  if (!/(^|&)(iam|cfg)=/.test(message)) return false;
+  try {
+    const said = decodeMessage(message);
+    return said.iam !== undefined ||
+      (Number.isInteger(said.cfg) && Number.isInteger(said.of));
+  } catch {
+    return false;
+  }
+}
+
+
+/**
+ * Whether a message would be short enough to send.
+ *
+ * @param {object} flat
+ * @returns {boolean}
+ */
+function fits (flat) {
+  try {
+    encodeMessage(flat);
+    return true;
+  } catch (error) {
+    if (error instanceof RangeError) return false;
+    throw error;
+  }
+}
+
+
+/**
+ * The messages that change a device's settings: as few as fit, the last
+ * one with keep, reset and clear, so the device keeps them all at once.
+ *
+ * @param {object} changes
+ * @param {{keep: boolean, reset: string[], clear: string[]}} options
+ * @returns {string[]}
+ * @throws {TypeError|RangeError} a value no message can carry
+ */
+function settingsMessages (changes, { keep, reset, clear }) {
+  const last = {};
+  if (keep) last.keep = 1;
+  if (reset.length > 0) last.reset = reset;
+  if (clear.length > 0) last.clear = clear;
+  const messages = [];
+  let current = {};
+  for (const [key, value] of Object.entries(changes)) {
+    if (['cfg', 'keep', 'of', 'reset', 'clear'].includes(key)) {
+      throw new TypeError(`"${key}" can't be a setting`);
+    }
+    const next = { ...current, [key]: value };
+    const full = !fits({ cfg: 1, ...next, ...last });
+    if (Object.keys(current).length > 0 && full) {
+      messages.push(encodeMessage({ cfg: 1, ...current }));
+      current = { [key]: value };
+    } else {
+      current = next;
+    }
+  }
+  messages.push(encodeMessage({ cfg: 1, ...current, ...last }));
+  return messages;
 }

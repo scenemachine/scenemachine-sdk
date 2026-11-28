@@ -15,7 +15,19 @@
  *
  * Why is the length set when the sketch runs, rather than built in? So one
  * firmware can drive any strip: three pixels in a candle, or a thousand
- * around a room.
+ * around a room. With leds.begin(me), the strip's length and the rest
+ * become settings the room setup page can change, so a strip installed in
+ * a ceiling can be measured and set up from the page, with no rebuild:
+ *
+ *   pixels    how many it has                         371
+ *   order     the order it takes its colors in        grb
+ *   power     the most it may draw, in mA; 0 no limit  12000
+ *   reversed  1 if it runs the other way              0
+ *   window    where it sits in a longer strip:        150,400
+ *             start, then the whole length; 0 if not
+ *
+ * What the sketch sets with setPixels() and the others is each one's
+ * default.
  *
  * And why does draw() decide when to draw? So the loop never has to time
  * anything. It draws at most SM_FRAMES_PER_SECOND frames a second, and
@@ -44,6 +56,12 @@
 // How often the pixels are drawn, at most.
 #define SM_FRAMES_PER_SECOND 30
 
+// The most pixels a strip's settings may ask for.
+#define SM_MAX_PIXELS 2000
+
+// How long each flash of a blink lasts, and the gap after it.
+#define SM_BLINK_FLASH_MS 250
+
 
 /**
  * One strip, on one pin.
@@ -60,6 +78,14 @@ class SceneMachineLeds {
  public:
   ~SceneMachineLeds() { stop(); }
 
+  /**
+   * Makes the strip's settings (above) the device's, so the page can change
+   * them and the device keeps them, and has the strip flash white when the
+   * page asks the device to blink. Call it after the setters and before
+   * me.begin().
+   */
+  void begin(SceneMachineDevice &me);
+
   // The pin the strip's data wire is on.
   void setPin(int pin);
 
@@ -68,11 +94,27 @@ class SceneMachineLeds {
 
   /**
    * The order the strip takes its colors in: "grb" for most WS2812 strips,
-   * or "rgb". The wrong one shows red as green.
+   * "rgb", or any other order of r, g and b. The wrong one shows red as
+   * green.
    *
    * @returns false if it isn't one of these
    */
   bool setLayout(const char *layout);
+
+  /**
+   * Whether the strip runs the other way: its last pixel shows what an
+   * effect draws first. For a strip installed from the other end, so a
+   * scroll runs the same way round a room as its neighbors.
+   */
+  void setReversed(bool reversed);
+
+  /**
+   * Makes this strip a part of a longer one, made of several strips each
+   * on its own board: it shows pixels start to start + its length of a
+   * strip `total` long, so a gradient runs once round the whole room. 0
+   * for total, the default, is just this strip.
+   */
+  void setWindow(uint16_t start, uint16_t total);
 
   /**
    * The most current the strip may draw, in milliamps, so a long strip
@@ -111,14 +153,22 @@ class SceneMachineLeds {
   bool start();
   void stop();
   bool ready() const;
+  void readSettings();
   void holdToPowerLimit(uint32_t red, uint32_t green, uint32_t blue);
   static bool sent(rmt_channel_handle_t channel,
                    const rmt_tx_done_event_data_t *event, void *self);
 
   SceneMachineLayers layers_;
+  SceneMachineDevice *me_ = nullptr;
+  uint32_t settingsVersion_ = 0;  // me_'s, when last read
   int pin_ = -1;
   uint16_t count_ = 0;
+  char layout_[4] = "grb";
   uint8_t order_[3] = {1, 0, 2};  // where red, green and blue go: GRB
+  bool reversed_ = false;
+  uint16_t windowStart_ = 0;
+  uint16_t windowTotal_ = 0;      // 0 for no window
+  bool blinked_ = false;          // the last frame was a blink's
   bool started_ = false;
   bool failed_ = false;           // the strip couldn't be set up
   bool drawn_ = false;            // a frame since the last state

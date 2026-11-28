@@ -5,6 +5,8 @@
 
 #include "SceneMachineDevice.h"
 
+#include <Preferences.h>
+
 #include "SceneMachineHub.h"
 #include "SceneMachineUsb.h"
 
@@ -12,6 +14,9 @@
 // anyway. It's usually a millisecond or two; a hub that doesn't answer
 // makes the radio retry for longer.
 #define SM_SEND_WAIT_MS 50
+
+// Where a device keeps its pairing and settings, in flash.
+#define SM_FLASH_NAMESPACE "sm-device"
 
 // Keys a sketch can't report: the format's own bookkeeping.
 static const char *const RESERVED[] = {
@@ -48,10 +53,8 @@ static bool isReportKey(const char *key) {
 }
 
 
-// Copies a name, type or tag list in, if it's made of valid words.
-static bool storeWords(char *out, size_t size, const char *text) {
-  size_t len = strlen(text);
-  if (len >= size) return false;
+// Whether text is a list of valid words (or one word), with no empty item.
+static bool isWords(const char *text, size_t len) {
   size_t start = 0;
   for (size_t i = 0; i <= len; i++) {
     if (i == len || text[i] == ',') {
@@ -59,23 +62,200 @@ static bool storeWords(char *out, size_t size, const char *text) {
       start = i + 1;
     }
   }
-  memcpy(out, text, len + 1);
   return true;
 }
 
 
+// Whether text could be a message's value: one item or a list of them,
+// each a number, word, color or percentage. Checked by the parser itself.
+static bool isValue(const char *text, size_t len) {
+  if (len == 0 || len > SM_MAX_SETTING_VALUE) return false;
+  char message[SM_MAX_SETTING_VALUE + 3] = "v=";
+  memcpy(message + 2, text, len);
+  SceneMachineMessage check;
+  return check.read(message, len + 2);
+}
+
+
+// Copies text of a given length in, with an ending zero.
+static void copyText(char *out, const char *text, size_t len) {
+  memcpy(out, text, len);
+  out[len] = 0;
+}
+
+
+// Keys a setting can't have: the setting messages' own.
+static const char *const SETTING_RESERVED[] = {"cfg", "keep", "of", "reset",
+                                               "clear"};
+
+
 bool SceneMachineDevice::setName(const char *name) {
-  return storeWords(name_, sizeof(name_), name) && !strchr(name, ',');
+  size_t len = strlen(name);
+  if (len > SM_MAX_NAME || !sceneMachineIsWord(name, len)) return false;
+  Setting &setting = settings_[0];
+  bool unchanged = strcmp(setting.value, setting.fallback) == 0;
+  copyText(setting.fallback, name, len);
+  if (unchanged) copyText(setting.value, name, len);
+  settingsVersion_++;
+  return true;
 }
 
 
 bool SceneMachineDevice::setType(const char *type) {
-  return storeWords(type_, sizeof(type_), type) && !strchr(type, ',');
+  size_t len = strlen(type);
+  if (len > SM_MAX_NAME || !sceneMachineIsWord(type, len)) return false;
+  copyText(type_, type, len);
+  return true;
 }
 
 
 bool SceneMachineDevice::setTags(const char *tags) {
-  return storeWords(tags_, sizeof(tags_), tags);
+  size_t len = strlen(tags);
+  if (len > SM_MAX_TAGS || (len > 0 && !isWords(tags, len))) return false;
+  Setting &setting = settings_[1];
+  bool unchanged = strcmp(setting.value, setting.fallback) == 0;
+  copyText(setting.fallback, tags, len);
+  if (unchanged) copyText(setting.value, tags, len);
+  settingsVersion_++;
+  return true;
+}
+
+
+bool SceneMachineDevice::addSetting(const char *key, const char *value) {
+  size_t len = strlen(value);
+  if (!isReportKey(key) || findSetting(key) || !isValue(value, len) ||
+      settingCount_ == SM_MAX_SETTINGS) {
+    return false;
+  }
+  for (const char *reserved : SETTING_RESERVED) {
+    if (strcmp(key, reserved) == 0) return false;
+  }
+  Setting &setting = settings_[settingCount_++];
+  strcpy(setting.key, key);
+  copyText(setting.fallback, value, len);
+  copyText(setting.value, value, len);
+  if (began_) useKept(setting);
+  settingsVersion_++;
+  return true;
+}
+
+
+bool SceneMachineDevice::addSetting(const char *key, long value) {
+  char text[24];
+  snprintf(text, sizeof(text), "%ld", value);
+  return addSetting(key, text);
+}
+
+
+SceneMachineValue SceneMachineDevice::setting(const char *key) const {
+  const Setting *setting = findSetting(key);
+  if (!setting || !setting->value[0]) return SceneMachineValue();
+  return SceneMachineValue(setting->value, strlen(setting->value));
+}
+
+
+bool SceneMachineDevice::blinking() const {
+  return (int32_t)(blinkUntil_ - millis()) > 0;
+}
+
+
+SceneMachineDevice::Setting *SceneMachineDevice::findSetting(const char *key) {
+  for (uint8_t i = 0; i < settingCount_; i++) {
+    if (strcmp(settings_[i].key, key) == 0) return &settings_[i];
+  }
+  return nullptr;
+}
+
+
+const SceneMachineDevice::Setting *SceneMachineDevice::findSetting(
+    const char *key) const {
+  return const_cast<SceneMachineDevice *>(this)->findSetting(key);
+}
+
+
+/**
+ * Changes one setting, if the value suits it: a name is one word, tags are
+ * words, and anything else is a value a message could carry.
+ *
+ * @returns false if it doesn't suit, and nothing changed
+ */
+bool SceneMachineDevice::changeSetting(Setting &setting, const char *value,
+                                       size_t len) {
+  bool ok;
+  if (&setting == &settings_[0]) {
+    ok = len <= SM_MAX_NAME && sceneMachineIsWord(value, len);
+  } else if (&setting == &settings_[1]) {
+    ok = len == 0 || (len <= SM_MAX_TAGS && isWords(value, len));
+  } else {
+    ok = isValue(value, len);
+  }
+  if (!ok) return false;
+  if (strlen(setting.value) != len || strncmp(setting.value, value, len)) {
+    copyText(setting.value, value, len);
+    settingsVersion_++;
+  }
+  return true;
+}
+
+
+/**
+ * Takes a setting's kept value from flash, if it has one. Kept settings are
+ * one string, `key=value&key=value`, only those that differ from the
+ * sketch's defaults, so a sketch's new default reaches the rest.
+ */
+void SceneMachineDevice::useKept(Setting &setting) {
+  size_t keyLen = strlen(setting.key);
+  const char *p = kept_;
+  while (*p) {
+    const char *end = strchr(p, '&');
+    if (!end) end = p + strlen(p);
+    const char *equals = (const char *)memchr(p, '=', end - p);
+    if (equals && (size_t)(equals - p) == keyLen &&
+        strncmp(p, setting.key, keyLen) == 0) {
+      changeSetting(setting, equals + 1, end - equals - 1);
+      return;
+    }
+    p = *end ? end + 1 : end;
+  }
+}
+
+
+/**
+ * Writes the settings that differ from the sketch's defaults to flash, so
+ * they're back after a power cut.
+ */
+void SceneMachineDevice::keepSettings() {
+  size_t n = 0;
+  for (uint8_t i = 0; i < settingCount_; i++) {
+    const Setting &s = settings_[i];
+    if (strcmp(s.value, s.fallback) == 0) continue;
+    n += snprintf(kept_ + n, sizeof(kept_) - n, "%s%s=%s", n ? "&" : "",
+                  s.key, s.value);
+  }
+  Preferences flash;
+  flash.begin(SM_FLASH_NAMESPACE, false);
+  flash.putString("cfg", kept_);
+  flash.end();
+}
+
+
+/**
+ * Unpairs, and puts every setting back to the sketch's default, in flash
+ * too.
+ */
+void SceneMachineDevice::forget() {
+  paired_ = false;
+  room_[0] = 0;
+  kept_[0] = 0;
+  anySeq_ = false;
+  for (uint8_t i = 0; i < settingCount_; i++) {
+    Setting &s = settings_[i];
+    changeSetting(s, s.fallback, strlen(s.fallback));
+  }
+  Preferences flash;
+  flash.begin(SM_FLASH_NAMESPACE, false);
+  flash.clear();
+  flash.end();
 }
 
 
@@ -88,7 +268,30 @@ bool SceneMachineDevice::begin() {
   char macText[18];
   radio_.mac(mac);
   SceneMachineRadio::formatMac(mac, macText);
-  Serial.printf("# Scene Machine device \"%s\", MAC %s\n", name_, macText);
+  sceneMachineNickname(mac, nickname_);
+  if (!settings_[0].fallback[0]) {
+    strcpy(settings_[0].fallback, nickname_);
+    strcpy(settings_[0].value, nickname_);
+  }
+
+  // What the page kept here: pairing, and settings.
+  Preferences flash;
+  flash.begin(SM_FLASH_NAMESPACE, true);
+  paired_ = flash.getBytes("hub", pairedHub_, 6) == 6;
+  flash.getString("room", room_, sizeof(room_));
+  flash.getString("cfg", kept_, sizeof(kept_));
+  flash.end();
+  for (uint8_t i = 0; i < settingCount_; i++) useKept(settings_[i]);
+  if (paired_) {
+    memcpy(hub_, pairedHub_, 6);
+    hubKnown_ = true;
+  }
+  began_ = true;
+  settingsVersion_++;
+
+  Serial.printf("# Scene Machine device \"%s\" (%s), MAC %s, %s\n", name(),
+                nickname_, macText,
+                paired_ ? "paired" : "not paired yet");
   if (!radioOk_) Serial.println("# The radio didn't start: Serial only");
   return radioOk_;
 }
@@ -103,13 +306,17 @@ bool SceneMachineDevice::newState() {
 
 
 /**
- * Everything that happens every loop: messages in, then resends and reports
- * out.
+ * Everything that happens every loop: messages in, then answers, resends
+ * and reports out.
  */
 void SceneMachineDevice::work() {
   sceneMachineNudgeUsb();
   readRadio();
   readSerial();
+  if (whoDue_ && (int32_t)(millis() - whoAt_) >= 0) {
+    whoDue_ = false;
+    answerWho(whoViaRadio_ ? whoTo_ : nullptr);
+  }
   resendEvents();
   sendReportsIfDue();
   sendNextPacket();
@@ -148,10 +355,15 @@ void SceneMachineDevice::readSerial() {
  * Looks at one message, from the radio (from is the sender's MAC) or Serial
  * (from is nullptr). Anything that isn't a valid message, or isn't for this
  * device, is quietly ignored: `hub status`, other devices' messages, typos.
+ *
+ * Once paired, only the paired hub, or someone at the Serial port, is
+ * obeyed. Any hub may still ask `who`, ask for a blink, or pair it: that's
+ * how a room's setup page finds devices, and takes one from another room.
  */
 void SceneMachineDevice::take(const char *text, size_t len,
                               const uint8_t *from) {
   if (!heard_.read(text, len)) return;
+  bool fromMyHub = !from || !paired_ || memcmp(from, pairedHub_, 6) == 0;
 
   // The page has an event: stop resending it.
   uint64_t got;
@@ -162,9 +374,13 @@ void SceneMachineDevice::take(const char *text, size_t len,
     return;
   }
 
-  // Everything else that matters here is a state, with a seq.
+  // Everything without a seq is a command: who, blink, pair, unpair, cfg.
   uint64_t seq;
-  if (!heard_["seq"].toCounter(seq)) return;
+  if (!heard_["seq"].toCounter(seq)) {
+    takeCommand(from, fromMyHub);
+    return;
+  }
+  if (!fromMyHub) return;
   if (from) {
     memcpy(hub_, from, 6);
     hubKnown_ = true;
@@ -176,7 +392,7 @@ void SceneMachineDevice::take(const char *text, size_t len,
     char ack[SM_MAX_MESSAGE + 1];
     int n = snprintf(ack, sizeof(ack), "ack=");
     n += writeCounter(seq, ack + n);
-    if (name_[0]) n += snprintf(ack + n, sizeof(ack) - n, "&name=%s", name_);
+    n += snprintf(ack + n, sizeof(ack) - n, "&name=%s", name());
     sendMessage(ack, n, from, from != nullptr);
   }
 
@@ -190,32 +406,188 @@ void SceneMachineDevice::take(const char *text, size_t len,
 
 
 /**
+ * The messages that set a device up, rather than show something
+ * (docs/MESSAGE_FORMAT.md, "Setting devices up"):
+ * - `who=<n>`: answer, after a random moment, with `iam` and the settings.
+ *   A broadcast comes 5 times; each n is answered once.
+ * - `blink=1` (or 0 to stop): blink for SM_BLINK_MS.
+ * - `pair=1&room=<room>`: belong to the sender's room from now on.
+ * - `unpair=1`: belong to no room, with every setting back to its default.
+ * - `cfg=1` with settings: change them, `keep=1` to keep them in flash,
+ *   `reset=<keys>` to put some back to their defaults, `clear=tags` for no
+ *   tags (a message can't carry an empty value). Answers with the
+ *   settings as they are now.
+ */
+void SceneMachineDevice::takeCommand(const uint8_t *from, bool fromMyHub) {
+  uint64_t n;
+  if (heard_["who"].toCounter(n)) {
+    if (anyWho_ && n == lastWho_) return;
+    anyWho_ = true;
+    lastWho_ = n;
+    whoDue_ = true;
+    whoAt_ = millis() + esp_random() % SM_WHO_SPREAD_MS;
+    whoViaRadio_ = from != nullptr;
+    if (from) memcpy(whoTo_, from, 6);
+    return;
+  }
+
+  SceneMachineValue blink = heard_["blink"];
+  if (blink.exists()) {
+    blinkUntil_ = millis() + (blink.toBool() ? SM_BLINK_MS : 0);
+    return;
+  }
+
+  if (heard_["pair"].is("1") && from) {
+    SceneMachineValue room = heard_["room"];
+    if (room.exists() && (room.length() > SM_MAX_NAME ||
+                          !sceneMachineIsWord(room.text(), room.length()))) {
+      return;
+    }
+    copyText(room_, room.text(), room.length());
+    memcpy(pairedHub_, from, 6);
+    memcpy(hub_, from, 6);
+    hubKnown_ = true;
+    paired_ = true;
+    anySeq_ = false;              // this hub's numbers start fresh
+    Preferences flash;
+    flash.begin(SM_FLASH_NAMESPACE, false);
+    flash.putBytes("hub", pairedHub_, 6);
+    flash.putString("room", room_);
+    flash.end();
+    Serial.printf("# Paired, with room \"%s\"\n", room_);
+    answerWho(from);
+    return;
+  }
+
+  if (!fromMyHub) return;
+
+  if (heard_["unpair"].is("1")) {
+    forget();
+    Serial.println("# Unpaired");
+    answerWho(from);
+    return;
+  }
+
+  if (heard_["cfg"].exists()) {
+    SceneMachineValue reset = heard_["reset"];
+    for (uint8_t i = 0; i < reset.count(); i++) {
+      SceneMachineValue key = reset.item(i);
+      for (uint8_t j = 0; j < settingCount_; j++) {
+        Setting &s = settings_[j];
+        if (strlen(s.key) == key.length() &&
+            strncmp(s.key, key.text(), key.length()) == 0) {
+          changeSetting(s, s.fallback, strlen(s.fallback));
+        }
+      }
+    }
+    if (heard_["clear"].is("tags") && settings_[1].value[0]) {
+      settings_[1].value[0] = 0;
+      settingsVersion_++;
+    }
+    for (uint8_t i = 0; i < heard_.keys(); i++) {
+      Setting *s = findSetting(heard_.key(i));
+      if (!s) continue;
+      SceneMachineValue value = heard_[s->key];
+      changeSetting(*s, value.text(), value.length());
+    }
+    if (heard_["keep"].is("1")) keepSettings();
+    sendSettings(from);
+  }
+}
+
+
+/**
+ * Says who this is, then its settings: `iam=<nickname>&board=...`.
+ * `paired` is `here` if it's paired with the hub asking, `other` if with
+ * another, or `none`.
+ */
+void SceneMachineDevice::answerWho(const uint8_t *to) {
+  const char *paired = "none";
+  if (paired_) {
+    paired = !to || memcmp(to, pairedHub_, 6) == 0 ? "here" : "other";
+  }
+  char message[SM_MAX_MESSAGE + 1];
+  int n = snprintf(message, sizeof(message),
+                   "iam=%s&board=%s&lib=%s&paired=%s", nickname_,
+                   CONFIG_IDF_TARGET, SM_LIBRARY_VERSION, paired);
+  if (room_[0]) n += snprintf(message + n, sizeof(message) - n, "&room=%s",
+                              room_);
+  if (type_[0]) n += snprintf(message + n, sizeof(message) - n, "&type=%s",
+                              type_);
+  sendMessage(message, n, to, to != nullptr);
+  sendSettings(to);
+}
+
+
+/**
+ * Sends every setting as it is now, as `cfg=<part>&of=<parts>&key=value...`,
+ * in as many parts as they need to fit a message each. A setting with no
+ * value (no tags) is left out.
+ */
+void SceneMachineDevice::sendSettings(const uint8_t *to) {
+  // Which part each setting goes in: as many as fit after the longest
+  // header, "cfg=12&of=12".
+  const size_t header = 12;
+  uint8_t partOf[SM_MAX_SETTINGS];
+  uint8_t parts = 1;
+  size_t used = header;
+  for (uint8_t i = 0; i < settingCount_; i++) {
+    const Setting &s = settings_[i];
+    if (!s.value[0]) continue;
+    size_t len = 2 + strlen(s.key) + strlen(s.value);
+    if (used + len > SM_MAX_MESSAGE) {
+      parts++;
+      used = header;
+    }
+    used += len;
+    partOf[i] = parts;
+  }
+  for (uint8_t part = 1; part <= parts; part++) {
+    char message[SM_MAX_MESSAGE + 1];
+    int n = snprintf(message, sizeof(message), "cfg=%d&of=%d", part, parts);
+    for (uint8_t i = 0; i < settingCount_; i++) {
+      const Setting &s = settings_[i];
+      if (!s.value[0] || partOf[i] != part) continue;
+      n += snprintf(message + n, sizeof(message) - n, "&%s=%s", s.key,
+                    s.value);
+    }
+    sendMessage(message, n, to, to != nullptr);
+  }
+}
+
+
+/**
  * Whether a message's filter picks this device: every one of toName, toType
  * and toTags that's present has to match.
  */
 bool SceneMachineDevice::meantForMe(const SceneMachineMessage &message) const {
   SceneMachineValue name = message["toName"];
-  if (name.exists() && !name.is(name_)) return false;
+  if (name.exists() && !name.is(this->name())) return false;
   SceneMachineValue type = message["toType"];
   if (type.exists() && !type.is(type_)) return false;
 
   SceneMachineValue tags = message["toTags"];
   for (uint8_t i = 0; i < tags.count(); i++) {
     SceneMachineValue wanted = tags.item(i);
-    bool found = false;
-    size_t start = 0, len = strlen(tags_);
-    for (size_t j = 0; j <= len && len > 0; j++) {
-      if (j == len || tags_[j] == ',') {
-        if (j - start == wanted.length() &&
-            strncmp(tags_ + start, wanted.text(), wanted.length()) == 0) {
-          found = true;
-        }
-        start = j + 1;
-      }
-    }
-    if (!found) return false;
+    if (!hasTag(wanted.text(), wanted.length())) return false;
   }
   return true;
+}
+
+
+// Whether this device has a tag.
+bool SceneMachineDevice::hasTag(const char *tag, size_t len) const {
+  const char *tags = settings_[1].value;
+  size_t start = 0, all = strlen(tags);
+  for (size_t j = 0; j <= all && all > 0; j++) {
+    if (j == all || tags[j] == ',') {
+      if (j - start == len && strncmp(tags + start, tag, len) == 0) {
+        return true;
+      }
+      start = j + 1;
+    }
+  }
+  return false;
 }
 
 

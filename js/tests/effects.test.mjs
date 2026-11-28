@@ -89,7 +89,7 @@ function makeSimRoom (options = {}) {
   made.room.loadDevices([
     ...made.room.devices.filter(d => d.plugin === 'scenemachine'),
     { id: 'sim-1', plugin: 'simulated-leds', name: 'candle', type: 'led',
-      tags: ['odd'], data: { pixels: 3 } },
+      tags: ['odd'], settings: { pixels: 3 } },
   ]);
   return { ...made, leds, setNow: ms => { now = ms; } };
 }
@@ -162,10 +162,10 @@ test('simulator: an unknown effect becomes an "error" event',
     assert.ok(/fire/.test(errors[0].error.message));
   });
 
-test('simulator: pixels come from data.pixels, or 1', assert => {
+test('simulator: pixels come from settings.pixels, or 1', assert => {
   const leds = new SimulatedLedsPlugin({ now: () => 0 });
-  assert.equal(leds.colors({ id: 'a', data: { pixels: 12 } }).length, 12);
-  assert.equal(leds.colors({ id: 'b', data: {} }).length, 1);
+  assert.equal(leds.colors({ id: 'a', settings: { pixels: 12 } }).length, 12);
+  assert.equal(leds.colors({ id: 'b', settings: {} }).length, 1);
 });
 
 test('simulator: the clock wraps like millis()', assert => {
