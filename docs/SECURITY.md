@@ -138,11 +138,41 @@ On our boards, with a C3 hub, a C3 and a C6 paired, an original ESP32 left unpai
 
 Someone with time and tools, after a particular room. None of this is planned; it's here so the choices are on record.
 
-- **Hiding the messages.** ESP-NOW can encrypt messages to one device (each peer gets a key, CCMP), but not broadcasts, which are most of a room's traffic. Broadcasts could be encrypted by us instead (AES, with the room key and the counter), at about the cost of signing. It would hide which lock opened when; whether that's worth hiding in an escape room is doubtful.
+- **Hiding the messages:** encryption, a possible future milestone of its own, below ([Encryption](#encryption)).
 - **Impersonating the hub at pairing.** The hole level 2 leaves. The usual answer: both sides work out a short code from their shared secret, the page shows it ("4 1 7"), and the device blinks it, so a person can see they match before the pairing is kept. It brings back a moment of attention at pairing, but no button.
 - **One device's key is everyone's.** Every paired device holds the room key, so someone who takes a strip off the ceiling and reads its flash can sign as the hub. Two answers, both costly: protect the flash (the ESP32's flash encryption and secure boot, which make a board much harder to recover or reflash), or sign the hub's messages with a key only the hub has (Ed25519 signatures, which devices can check without being able to make; slower than an HMAC, and 86 characters each, so they'd need ESP-NOW v2's bigger packets; to measure).
 - **Changing the key now and then,** so a key that leaked stops working. Automatic re-pairing in the background, with the hub handing out each new key under the old one.
 - **Jamming** stays out of reach at every level.
+
+### Encryption
+
+Not planned: a possible future milestone, written down so it can be picked up as a contained change. Signing already stops forged commands, replays and the frozen room; encryption would only hide what messages say.
+
+**What it would add.** A listener would see packets go by, but not `locked=0`, `evt=solved`, or which effect a strip just got. That's the whole gain. In an escape room, hiding the room's script from someone with a radio is worth little; stopping forged commands was the real need, and level 2 does that. So it waits until a venue cares.
+
+**How it would work, on what's already built:**
+
+- **Authenticated encryption, in place of the HMAC:** AES-CCM or AES-GCM, which the ESP32s run in hardware. It encrypts and signs in one step, so it replaces the signature rather than adding to it, at less cost on the boards than the HMAC we use today.
+- **A nonce that never repeats.** The cipher needs a number used only once with a key. It would be the sender's MAC and its counter (`ctr`, or `seq` for a state), unique per sender, and never going back after a restart, because counters are already kept ahead in flash ([Counters](#counters)). That property is the one encryption depends on, and it's already there.
+- **The same room key,** handed over by the same key exchange at pairing ([Handing over the key](#handing-over-the-key)).
+- **The hub encrypts and decrypts,** so the page still gets plain JSON lines and the SDK barely changes; devices decrypt before the parser, so the message format and its rules stay exactly as they are.
+
+**What would change:**
+
+- **A binary frame on the air.** An encrypted message is raw bytes, not text, so the radio would carry a small frame (a version byte, the counter, the ciphertext, a 16-byte tag) instead of a message with `&sig=` on the end. A 195-character message comes to about 230 bytes, inside the 250 an ESP-NOW packet carries; written as text it wouldn't fit. The radio carries bytes anyway; only USB and serial lines are text.
+- **The version byte** lets a room with old and new firmware say so plainly instead of failing silently. All of a room's hub and devices would need updating together.
+- **Debugging.** Today a Listener board, or any packet sniffer, shows readable messages. Encrypted, only something holding the room key can read them, so the hub, or a Listener given the key, would need to show decrypted traffic for testing.
+- **Pairing stays readable:** who's there, blink and the key exchange carry nothing secret, and devices in no room still talk plainly, so the examples still need no setup.
+
+**What ESP-NOW's own encryption can't do.** ESP-NOW can encrypt messages to one device (CCMP, with a key per peer), but not broadcasts, which are most of a room's traffic, and it allows only a handful of encrypted peers. So it would be done by us, as above.
+
+**What it still wouldn't stop:**
+
+- **Timing and sizes:** a listener could still tell that something happened at 9:42, and roughly how big the message was.
+- **Jamming.**
+- **A stolen device:** whoever reads one device's flash has the room key, so protecting flash (below) matters as much as encrypting the air.
+
+**The cost:** negligible on the boards (hardware AES), and a day or two to build: most of it the frame, decrypting on both sides, shared test vectors, and the attacker tests run again.
 
 ## Always, whatever the level
 
