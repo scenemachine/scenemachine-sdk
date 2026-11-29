@@ -43,6 +43,7 @@ static SceneMachineLightSetup kauf() {
   setup.coolKelvin = 6600;
   setup.warmKelvin = 2800;
   setup.channelLimit = 0.8f;
+  setup.channelScale[SM_LIGHT_BLUE] = 0.6f;
   setup.budget = 1;
   return setup;
 }
@@ -81,6 +82,7 @@ static void limitsHold() {
     setup.warmKelvin = 2000 + rand() % 1500;
     setup.channelLimit = (rand() % 1101) / 1000.0f;   // a little over 1 too
     setup.budget = (rand() % 1101) / 1000.0f;
+    for (float &scale : setup.channelScale) scale = (rand() % 1101) / 1000.0f;
     SceneMachineColor color(rand() % 256, rand() % 256, rand() % 256);
     if (rand() % 3 == 0) color = sceneMachineKelvinToRgb(2000 + rand() % 8000);
     float levels[SM_LIGHT_CHANNELS];
@@ -111,8 +113,12 @@ static void limitsHold() {
 
   float all[SM_LIGHT_CHANNELS] = {1, 1, 1, 1, 1};
   sceneMachineLightLimit(setup, all);
-  check(fabsf(all[0] - 0.2f) < 1e-5f && fabsf(all[4] - 0.2f) < 1e-5f,
-        "every channel asked for full: all dimmed evenly to 0.2 (1 / 5)");
+  float sum = 0;
+  for (float level : all) sum += level;
+  check(fabsf(sum - 1) < 1e-5f && fabsf(all[0] - all[4]) < 1e-6f &&
+            all[SM_LIGHT_BLUE] < all[0],
+        "every channel asked for full: dimmed evenly to the budget, blue "
+        "still lower");
 }
 
 
@@ -167,6 +173,23 @@ static void whitesAndColors() {
   levelsOf(setup, sceneMachineKelvinToRgb(2800), levels);
   check(levels[SM_LIGHT_WARM] > 0.79f && levels[SM_LIGHT_COOL] < 0.01f,
         "2800 K: the warm LED alone, at its limit");
+
+  // As bright in the middle as at either end: the curve on the whole white,
+  // then split (it once went the other way round, and a 4000 K white was
+  // less than half as bright as 2800 K).
+  float least = 2;
+  float most = 0;
+  for (int kelvin = 2800; kelvin <= 6600; kelvin += 100) {
+    levelsOf(setup, sceneMachineKelvinToRgb(kelvin), levels);
+    float whites = levels[SM_LIGHT_COOL] + levels[SM_LIGHT_WARM];
+    if (whites < least) least = whites;
+    if (whites > most) most = whites;
+  }
+  char what[120];
+  snprintf(what, sizeof(what),
+           "whites at full, 2800 K to 6600 K: the same light (%.3f to %.3f)",
+           least, most);
+  check(most - least < 0.05f, what);
   levelsOf(setup, sceneMachineKelvinToRgb(6600), levels);
   check(levels[SM_LIGHT_COOL] > 0.7f && levels[SM_LIGHT_WARM] < 0.1f,
         "6600 K: (nearly) the cool LED alone");
@@ -202,6 +225,70 @@ static void whitesAndColors() {
 }
 
 
+/**
+ * A fade from the warm white to the cool one, as the layers make it (an
+ * 8-bit blend of the two colors, a step at a time): white LEDs only all the
+ * way, and the cool share moving in small steps, never jumping (it once
+ * moved in about 40 jumps, seen on a bulb as steps in a slow fade).
+ */
+static void whiteFades() {
+  SceneMachineLightSetup setup = kauf();
+  const float dims[] = {1.0f, 0.3f};
+  for (float dim : dims) {
+    SceneMachineColor warm = sceneMachineKelvinToRgb(2800);
+    SceneMachineColor cool = sceneMachineKelvinToRgb(6600);
+    warm = SceneMachineColor(warm.r * dim, warm.g * dim, warm.b * dim);
+    cool = SceneMachineColor(cool.r * dim, cool.g * dim, cool.b * dim);
+    bool whitesOnly = true;
+    float lastShare = -1;
+    float biggestJump = 0;
+    for (int step = 0; step <= 255; step++) {
+      float levels[SM_LIGHT_CHANNELS];
+      levelsOf(setup, SceneMachineMath::blend(warm, cool, step), levels);
+      if (levels[SM_LIGHT_RED] + levels[SM_LIGHT_GREEN] +
+              levels[SM_LIGHT_BLUE] > 0) {
+        whitesOnly = false;
+      }
+      float whites = levels[SM_LIGHT_COOL] + levels[SM_LIGHT_WARM];
+      float share = whites > 0 ? levels[SM_LIGHT_COOL] / whites : 0;
+      if (lastShare >= 0 && fabsf(share - lastShare) > biggestJump) {
+        biggestJump = fabsf(share - lastShare);
+      }
+      lastShare = share;
+    }
+    // The steps a dim fade can make are coarser: its 8-bit colors have
+    // fewer values between the two whites (about 50 at 30%), so allow one
+    // of those, and no more.
+    char what[140];
+    snprintf(what, sizeof(what),
+             "a fade from warm to cool white at %.0f%%: white LEDs only (%s), "
+             "the mix moving smoothly (biggest step %.3f)", dim * 100,
+             whitesOnly ? "yes" : "no", biggestJump);
+    check(whitesOnly && biggestJump < 0.015f / dim, what);
+  }
+}
+
+
+static void blueAndDuty() {
+  SceneMachineLightSetup setup = kauf();
+  float levels[SM_LIGHT_CHANNELS];
+  levelsOf(setup, SceneMachineColor(0, 0, 255), levels);
+  check(fabsf(levels[SM_LIGHT_BLUE] - 0.48f) < 1e-4f,
+        "full blue on a KAUF bulb: 0.48 (0.6 of the 0.8 limit)");
+
+  bool lit = true;
+  for (int i = 1; i <= 255; i++) {
+    float level = sceneMachineLightCurve(i / 255.0f) * 0.8f;
+    if (sceneMachineLightDuty(level, 4000) < 1) lit = false;
+  }
+  check(lit, "every lit level, however dim, lights at least one PWM step");
+  check(sceneMachineLightDuty(0, 4000) == 0 &&
+            sceneMachineLightDuty(1, 4000) == 4000 &&
+            sceneMachineLightDuty(0.5f, 4000) == 2000,
+        "duties: 0 is off, full is the whole range, half is half");
+}
+
+
 static void theCurve() {
   check(sceneMachineLightCurve(0) == 0 && sceneMachineLightCurve(1) == 1,
         "the curve: 0 is 0, full is full");
@@ -222,6 +309,8 @@ int main() {
   limitsHold();
   noColorStandsStill();
   whitesAndColors();
+  whiteFades();
+  blueAndDuty();
   theCurve();
   printf("%d of %d passed\n", passed, passed + failed);
   return failed ? 1 : 0;

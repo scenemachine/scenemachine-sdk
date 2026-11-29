@@ -51,6 +51,13 @@ With a hub plugged in, open [examples/04-room-setup](../../../examples/04-room-s
 
 ## If something goes wrong
 
-- **It never glows red, or goes dark, or needs new firmware:** switch it off and on 5 times, on for about 2 seconds and off for about 2 each time (each time off long enough to go out, and on for under 5 seconds). Once our firmware is on it, it opens **its own** Wi-Fi, `SceneMachine-<nickname>`, for 10 minutes, and throbs a bright lime. Join that from a computer, browse to `http://192.168.4.1/`, choose the image and press Upload. The bulb restarts on the new firmware and its network goes away, so the page then times out: that's expected. The setup page shows the bulb's firmware version, to check it took.
+- **It never glows red, or goes dark, or needs new firmware:** rescue mode. Once our firmware is on it:
+  1. **On,** then **off** until it has really gone dark. *(1)*
+  2. **On** until it shows **red**, then off for a beat, until it's dark. *(2)*
+  3. **On** until it shows **orange**, then off for a beat. *(3)*
+  4. **On** until it shows **yellow**, then off for a beat. *(4)*
+  5. **On,** and leave it on: it **throbs green**. *(5)*
+
+  No color at an **On** means the off before it was too short: start again from step 1. While it throbs green, it has its own Wi-Fi, `SceneMachine-<nickname>`, until it's switched off. Join that from a computer and browse to `http://192.168.4.1/`. Press **Choose firmware file** and pick the `SceneMachineKaufBulb-x.x.x.bin.gz`: it uploads straight away, the button says "Uploading...", and then the page says **Done** in green. The bulb restarts on the new firmware and its network closes, so the page stops loading: that's expected. Rejoin your own Wi-Fi; the setup page shows the bulb's firmware version, to check it took. (Firmware 0.2.3 and older show amber instead of the traffic light, close the network after 10 minutes, and have a plainer page with an Upload button.)
 - **The upload is refused as too big:** check it's the `.bin.gz`, not the `.bin`.
 - **Don't flash WLED, or other firmware not made for these bulbs.** KAUF warns against it; their pins and power aren't what other firmware expects.

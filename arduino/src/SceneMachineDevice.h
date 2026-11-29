@@ -82,6 +82,13 @@
 // How long a blink lasts.
 #define SM_BLINK_MS 3000
 
+// Quick switch-ons below this are shown (switchOns()); the fifth resets.
+#define SM_RESET_BOOTS_SHOWN 5
+
+// Switched on SM_RESET_BOOTS_SHOWN times in a row, each for less than this,
+// a device forgets its room (SceneMachineDevice.cpp says more).
+#define SM_RESET_WINDOW_MS 10000
+
 // How long a device may wait to answer `who`, at most. Each waits a random
 // part of it, so a room full of devices doesn't answer all at once.
 #define SM_WHO_SPREAD_MS 1000
@@ -178,6 +185,15 @@ class SceneMachineDevice {
    * like a bulb's setup Wi-Fi, can offer it now.
    */
   bool justReset() const { return justReset_; }
+
+  /**
+   * How many quick switch-ons in a row this start makes, 1 to 4, or 0 if
+   * it isn't one (a crash, or the fifth, which is justReset()). A device
+   * can show it, so a person switching it on and off sees each one count.
+   */
+  uint8_t switchOns() const {
+    return switchOns_ < SM_RESET_BOOTS_SHOWN ? switchOns_ : 0;
+  }
 
   // The name the page calls it by now.
   const char *name() const { return settings_[0].value; }
@@ -316,6 +332,7 @@ class SceneMachineDevice {
   uint64_t ctrHigh_ = 0;          // how far it's set aside in flash
   bool bootsCleared_ = false;
   bool justReset_ = false;
+  uint8_t switchOns_ = 0;
   bool signingAnyway_ = false;    // signing its last answer, while unpairing
 
   // The key exchange, while in no room: its public key goes in `iam`.

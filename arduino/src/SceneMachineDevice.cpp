@@ -7,6 +7,14 @@
 
 #include "SceneMachineStore.h"
 
+#if defined(ESP32)
+#include <esp_system.h>
+#else
+extern "C" {
+#include <user_interface.h>   // the ESP8266's reset reasons
+}
+#endif
+
 #include "SceneMachineHub.h"
 #include "SceneMachineUsb.h"
 
@@ -14,6 +22,32 @@
 // anyway. It's usually a millisecond or two; a hub that doesn't answer
 // makes the radio retry for longer.
 #define SM_SEND_WAIT_MS 50
+
+/**
+ * Whether this start was a switch-on (power, or the reset button), not a
+ * crash, a watchdog or a restart the firmware asked for. Only switch-ons
+ * count towards the five that make a device forget its room, so a bug that
+ * crashes it five times can't.
+ */
+static bool switchedOn() {
+#if defined(ESP32)
+  switch (esp_reset_reason()) {
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+    case ESP_RST_SW:
+    case ESP_RST_DEEPSLEEP:
+      return false;
+    default:
+      return true;
+  }
+#else
+  uint32_t reason = ESP.getResetInfoPtr()->reason;
+  return reason == REASON_DEFAULT_RST || reason == REASON_EXT_SYS_RST;
+#endif
+}
+
 
 // The chip, as a device's `iam` names it: esp32c3, esp32s3, esp8266...
 #if defined(ESP32)
@@ -30,9 +64,9 @@
 #define SM_CTR_AHEAD 256
 
 // Switched on this many times, each for less than SM_RESET_WINDOW_MS: a
-// device forgets its room.
+// device forgets its room. 10 seconds, as KAUF's own firmware gives, so
+// there's time to switch off and wait until the bulb has really gone out.
 #define SM_RESET_BOOTS 5
-#define SM_RESET_WINDOW_MS 5000
 
 // Keys a sketch can't report: the format's own bookkeeping.
 static const char *const RESERVED[] = {
@@ -355,8 +389,12 @@ bool SceneMachineDevice::begin() {
 
   // Switched on and off quickly 5 times: forget the room (a hub that's
   // gone can't unpair it). The count is cleared once it has run a while.
-  uint8_t boots = flash.getUChar("boots", 0) + 1;
-  flash.putUChar("boots", boots);
+  uint8_t boots = flash.getUChar("boots", 0);
+  if (switchedOn()) {
+    boots++;
+    flash.putUChar("boots", boots);
+    switchOns_ = boots;
+  }
   flash.end();
   for (uint8_t i = 0; i < settingCount_; i++) useKept(settings_[i]);
   if (boots >= SM_RESET_BOOTS) {

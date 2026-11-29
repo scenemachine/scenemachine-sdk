@@ -21,19 +21,23 @@ KAUF's stock firmware is good, and a page could drive it over the venue's Wi-Fi.
 
 **A bulb can cook itself.** It's built to shed the heat of about one channel's worth of LEDs, not all five at full at once. One of our test bulbs went dark for good after a while with red, green, blue and both whites all at full. So `SceneMachineLight` holds the bulb to two limits, every frame, whatever a page asks for:
 
-- **Each channel at most 80%,** KAUF's own figure (their firmware's `max_power`, "a little bit extra headroom").
+- **Each channel at most 80%,** KAUF's own figure (their firmware's `max_power`, "a little bit extra headroom"), and **blue at 60% of that**, as KAUF's firmware holds it ("blue really overpowers red and green"). Every level is scaled, never cut off, so a color keeps changing smoothly all the way up.
 - **All the channels together at most one channel's full.** If a frame would add up to more, all of them are dimmed evenly to fit. A white at full is shared between the two white LEDs; a color between red, green and blue.
 
 Neither can be raised from the radio. They're in the sketch, and the budget can't go past one channel's full without changing the library.
 
+Two smaller things, also as KAUF's firmware does them: the radio sends at 17 dBm, not its full 20.5, for a little less heat; and the PWM is the ESP8266's phase-locked one, which sets a new level without holding up the loop (the default held it up to 4 ms a channel, 50 times a second; measured, the worst stall went from 15 ms to 1 ms).
+
+**On its first start, the firmware wipes what KAUF's left behind:** KAUF's settings, which include your Wi-Fi network's name and password in plain text, and the chip's own Wi-Fi settings. Our firmware uses neither, and a bulb that's passed on shouldn't carry them.
+
 ## Rescue mode
 
-The bulb has no USB port, so if anything kept it off the radio (a bug, a firmware mistake), there would be no way back in short of opening it up. So: **switch it off and on 5 times quickly,** each time for under 5 seconds.
+The bulb has no USB port, so if anything kept it off the radio (a bug, a firmware mistake), there would be no way back in short of opening it up. So: **switch it on 5 times in a row,** each time **off until it has really gone out (about 5 seconds)** and **on for under 10 seconds.** An off that's too short doesn't count: the bulb's power supply keeps the chip running through it. Each counted switch-on shows a traffic light, fading in: **red** at the second, **orange** at the third, **yellow** at the fourth, held while the count lasts, so you can see each one count. In practice: leave it on until the color shows, off for a beat until it's really dark, and on again. Only switch-ons count, not crashes, so a bug can't reset a bulb.
 
 - Like every Scene Machine device, it forgets its room ([taking a device](../../../docs/SECURITY.md#taking-a-device)).
-- It also opens its own Wi-Fi, `SceneMachine-<its nickname>`, open, for 10 minutes, and **throbs a bright lime** meanwhile, so it's plain it worked. (It's the bulb's own network: not KAUF's, and not yours.) Join it from a computer, open `http://192.168.4.1/`, choose a firmware image (`.bin` or `.bin.gz`) and press Upload. The page says "Update Success! Rebooting..."; the bulb restarts on the new firmware, back on the radio, and its network disappears, so the page then times out. The setup page shows the firmware's version, to check it took.
+- It also opens its own Wi-Fi, `SceneMachine-<its nickname>`, open, and **throbs green**, until it's switched off. (It's the bulb's own network: not KAUF's, and not yours.) Join it from a computer and open `http://192.168.4.1/`: the rescue page says what to do. Choosing the firmware file uploads it; a green "Done" means the bulb is restarting on the new firmware, back on the radio, and its network then closes. The setup page shows the firmware's version, to check it took. A file that isn't firmware for the bulb is refused, in red, and nothing changes.
 
-Anyone near the bulb could upload in those 10 minutes, but only someone at its power can open them.
+Why no time limit? Reading the steps and finding the file takes longer than any sensible limit, and the green throb makes a bulb left in rescue mode hard to miss: switching it off and on once, normally, ends it. Anyone near the bulb could upload while it's open, but only someone at its power can open it.
 
 ## What it shows
 

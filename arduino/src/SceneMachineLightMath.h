@@ -6,8 +6,9 @@
  * light_test.py checks them on a computer:
  * 1. sceneMachineLightWanted(): what a color from the effects asks of each
  *    channel, through the eye's curve, a white sent to the white LEDs.
- * 2. sceneMachineLightLimit(): every channel scaled to the channel limit,
- *    and all of them held to the power budget, dimmed evenly.
+ * 2. sceneMachineLightLimit(): every channel scaled to the channel limit
+ *    (and its own scale), and all of them held to the power budget,
+ *    dimmed evenly.
  *
  * Channels are in pin order: red, green, blue, cool white, warm white, each
  * from 0 to 1.
@@ -40,6 +41,10 @@ struct SceneMachineLightSetup {
   uint16_t warmKelvin = 2700;
   float channelLimit = 1;          // 0 to 1
   float budget = 1;                // 0 to 1, as one channel's full
+
+  // Each channel's own scale, 0 to 1, on top of the limit: a channel that
+  // outshines the others (KAUF's blue, at 0.6) is held lower.
+  float channelScale[SM_LIGHT_CHANNELS] = {1, 1, 1, 1, 1};
 };
 
 
@@ -63,3 +68,9 @@ void sceneMachineLightLimit(const SceneMachineLightSetup &setup,
 
 // The eye's curve: how much light a level of a color asks for.
 float sceneMachineLightCurve(float level);
+
+/**
+ * A level as a PWM duty, 0 to range. A level that's lit at all lights at
+ * least one step, so the bottom of a fade never rounds down to dark.
+ */
+int sceneMachineLightDuty(float level, int range);

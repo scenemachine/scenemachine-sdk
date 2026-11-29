@@ -21,8 +21,10 @@ extern "C" {
 #include <espnow.h>
 }
 
-// 20.5 dBm, the radio's ceiling.
-#define SM_TX_POWER_DBM 20.5
+// 17 dBm, below the radio's ceiling of 20.5: an ESP8266 device is usually
+// a bulb, where every bit of heat counts, and KAUF's own firmware lowers it
+// too (to 14 on their bulbs).
+#define SM_TX_POWER_DBM 17
 
 static uint8_t BROADCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 

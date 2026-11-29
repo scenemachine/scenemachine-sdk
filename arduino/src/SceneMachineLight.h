@@ -55,6 +55,9 @@
 // How often the channels are set, at most.
 #define SM_LIGHT_FRAMES_PER_SECOND 50
 
+// How quickly a counted quick switch-on's color fades in.
+#define SM_LIGHT_COUNT_FADE_MS 250
+
 // The glow before any state: the brand's red (#c7311a), at about 8%.
 #define SM_LIGHT_GLOW_RED 16
 #define SM_LIGHT_GLOW_GREEN 4
@@ -87,6 +90,13 @@ class SceneMachineLight {
    * it, so a channel at full shows at this. KAUF bulbs use 0.8.
    */
   void setChannelLimit(float limit);
+
+  /**
+   * One channel's own scale, 0 to 1, on top of the channel limit, for a
+   * channel that outshines the others: KAUF's own firmware holds blue to
+   * 0.6 (`light.setChannelScale(SM_LIGHT_BLUE, 0.6)`).
+   */
+  void setChannelScale(uint8_t channel, float scale);
 
   /**
    * The most all the channels may add up to, as a share of one channel at
@@ -126,7 +136,12 @@ class SceneMachineLight {
   SceneMachineLightSetup setup_;
   bool inverted_ = false;
   uint16_t frequency_ = 1000;
+  int range_ = 4095;               // the PWM's steps, set in begin()
+  int duties_[SM_LIGHT_CHANNELS] = {-1, -1, -1, -1, -1};   // last written
   bool hasState_ = false;
+  bool countShown_ = false;
+  uint8_t count_ = 0;              // this start's quick switch-on, if any
+  uint32_t countAt_ = 0;
   uint32_t frameAt_ = 0;
   float levels_[5] = {0, 0, 0, 0, 0};
 };
