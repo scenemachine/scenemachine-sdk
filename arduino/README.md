@@ -48,7 +48,8 @@ arduino/
   library.properties       its name, version and supported boards
   src/
     SceneMachine.h         include this one
-    SceneMachineRadio.*    ESP-NOW, set up the way our tests found best
+    SceneMachineRadio.*    ESP-NOW, set up the way our tests found best (and
+                           SceneMachineRadio8266.cpp, on the ESP8266)
     SceneMachineHub.*      the hub: the USB protocol and the radio pipe
     SceneMachineUsb.*      which kind of USB the board has, and a USB fix
     SceneMachineMessage.*  reads one message
@@ -60,11 +61,15 @@ arduino/
     SceneMachineEffects.*  the list of effects, and the layers that fade between them
     effects/               one file for each effect, and the tools they share
     SceneMachineLeds.*     a strip: the effects on real pixels, sent by the RMT
+    SceneMachineLight.*    a light on PWM pins, like a bulb: the effects as one pixel
+    SceneMachineStore.*    values kept in flash, on the ESP32 and the ESP8266
   examples/
     HelloDevice/           the smallest device: its own LED and BOOT button
     HelloLeds/             a strip showing the room's effects: a candle
     Hub/                   the hub firmware (docs/HUB.md)
     Listener/              a test tool: prints everything it hears on the radio
+    SceneMachineKaufBulb/  firmware for KAUF smart bulbs (ESP8266), with how to
+                           flash them
   tests/
     build.sh               compiles every sketch for every hub family
     hub_test.py            checks a real hub, with a Listener board beside it
@@ -202,8 +207,24 @@ A board needs no button and no rebuild to join a room. Fresh from flashing, it g
 | `me.settingsVersion()` | A number that goes up whenever a setting changes, for code that keeps its own copy of one. |
 | `me.blinking()` | Whether the page asked it to blink, for 3 seconds. `SceneMachineLeds` flashes by itself; another device can light or buzz something while it's true. |
 | `me.paired()`, `me.name()`, `me.nickname()` | Whether it's in a room, the name it goes by now, and its nickname. |
+| `me.setFirmware("0.2.1")` | The sketch's own version, in its answer to `who` (`fw=`) and on the setup page, so it's plain which build a device runs. |
 
 **The sketch's values are defaults.** What the sketch sets is where a board starts. Once the page sets a value, it's kept in flash and wins, through power cuts and reflashes; a newer sketch's default still reaches any setting the page never changed. Unpairing puts every setting back to the sketch's.
+
+### Building a light
+
+A light driven by PWM pins, like a smart bulb, is one pixel to the effects: `SceneMachineLight` runs the room's effects on it, fades and all, and shows a white (`color: '2700K'`) on its white LEDs, mixing warm and cool to match. [SceneMachineKaufBulb](examples/SceneMachineKaufBulb/README.md) is one, for KAUF's bulbs.
+
+| Call | What it does |
+|---|---|
+| `light.setPins(4, 12, 14, 5, 13)` | Red, green and blue, then cool and warm white if it has them (-1 for none). |
+| `light.setWhites(6600, 2800)` | The white LEDs' temperatures, in kelvin. |
+| `light.setChannelLimit(0.8)` | The most any channel may be, 0 to 1. |
+| `light.setPowerBudget(1)` | The most all the channels may add up to, as a share of one channel at full: 1 (the default) or less. Every frame is dimmed evenly to fit. A bulb with every LED at full can burn out; nothing from the radio can raise this. |
+| `light.setInverted(true)`, `light.setFrequency(250)` | For LED drivers that light when low, and the PWM frequency. |
+| `light.begin(me)`, `light.setState(me)`, `light.draw()` | As a strip's: blink on request, a new state, a frame when due. Until the first state, the light glows a low brand red, so a light just switched on is visibly alive. |
+
+**On the ESP8266.** A device's side of the library (`SceneMachineDevice` and `SceneMachineLight`, with pairing, signing and settings) runs on the ESP8266 as well, for KAUF bulbs. The hub and LED strips stay ESP32-only.
 
 ### Building the hub
 

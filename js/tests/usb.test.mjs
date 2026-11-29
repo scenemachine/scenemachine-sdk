@@ -60,7 +60,7 @@ async function settle (clock) {
 
 test('USB: choose() picks WebSerial only where it exists', assert => {
   assert.equal(choose({ serial: {} }), 'webserial');
-  assert.equal(choose({ usb: {} }), null, 'WebUSB waits for milestone 12');
+  assert.equal(choose({ usb: {} }), null, 'WebUSB waits for milestone 13');
   assert.equal(choose({}), null);
   assert.equal(choose(undefined), null);
 });

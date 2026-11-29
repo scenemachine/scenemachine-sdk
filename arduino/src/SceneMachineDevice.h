@@ -130,6 +130,14 @@ class SceneMachineDevice {
   bool setTags(const char *tags);
 
   /**
+   * The sketch's own version, like "0.2.1", in the device's answer to
+   * `who` and on the setup page, so it's plain which build a device runs.
+   *
+   * @returns false if it isn't a word (letters, digits, . _ -)
+   */
+  bool setFirmware(const char *version);
+
+  /**
    * Adds a setting the page can change, with the sketch's default, like
    * `me.addSetting("threshold", 40)`. The setup page lists it, and what
    * it's set to there is kept in flash and wins over the default.
@@ -163,6 +171,13 @@ class SceneMachineDevice {
 
   // Whether a page has paired this device with its room.
   bool paired() const { return paired_; }
+
+  /**
+   * Whether this start was the fifth of five quick power cycles, so the
+   * device has just forgotten its room. A device with a way to be rescued,
+   * like a bulb's setup Wi-Fi, can offer it now.
+   */
+  bool justReset() const { return justReset_; }
 
   // The name the page calls it by now.
   const char *name() const { return settings_[0].value; }
@@ -282,6 +297,7 @@ class SceneMachineDevice {
   void sendNextPacket();
 
   char type_[SM_MAX_NAME + 1] = "";
+  char firmware_[SM_MAX_NAME + 1] = "";
   char nickname_[SM_MAX_NICKNAME + 1] = "";
   bool began_ = false;
 
@@ -299,6 +315,7 @@ class SceneMachineDevice {
   uint64_t ctrNext_ = 0;          // this device's own counter
   uint64_t ctrHigh_ = 0;          // how far it's set aside in flash
   bool bootsCleared_ = false;
+  bool justReset_ = false;
   bool signingAnyway_ = false;    // signing its last answer, while unpairing
 
   // The key exchange, while in no room: its public key goes in `iam`.

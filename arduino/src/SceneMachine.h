@@ -36,7 +36,14 @@
 #include "SceneMachineMessage.h"
 #include "SceneMachineNames.h"
 #include "SceneMachineSign.h"
+#include "SceneMachineStore.h"
 #include "SceneMachineDevice.h"
 #include "SceneMachineMath.h"
 #include "SceneMachineEffects.h"
+#include "SceneMachineLight.h"
+
+// LED strips need the ESP32's RMT; on an ESP8266 a device can still drive
+// a light (SceneMachineLight), as a KAUF bulb does.
+#if defined(ESP32)
 #include "SceneMachineLeds.h"
+#endif

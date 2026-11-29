@@ -18,6 +18,9 @@
  *   each works out the same shared secret, which locks the room key on
  *   its way.
  *
+ * On an ESP32 the math is mbedTLS's, on an ESP8266 BearSSL's: both come
+ * with the chip's Arduino core, and give the same answers.
+ *
  * Why at the end of the message, and outside the 195 characters? So the
  * message itself is untouched: the signature and counter ride in the
  * rest of the radio's 250-byte packet, and are checked and taken off
@@ -30,7 +33,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(ESP32)
 #include <mbedtls/ecdh.h>
+#endif
 
 // The room key, in bytes.
 #define SM_KEY_SIZE 32
@@ -42,6 +47,11 @@
 // The most a signature and counter add to a message: "&ctr=" and 12
 // digits, then "&sig=" and the tag.
 #define SM_SIGNED_EXTRA 30
+
+
+// Random bytes, and a random number, from the chip's own generator.
+void sceneMachineRandomBytes(uint8_t *out, size_t len);
+uint32_t sceneMachineRandom();
 
 
 /**
@@ -124,6 +134,10 @@ class SceneMachineKeyExchange {
                uint8_t out[SM_KEY_SIZE]);
 
  private:
+#if defined(ESP32)
   mbedtls_ecdh_context ecdh_;
+#else
+  uint8_t private_[32];
+#endif
   bool started_ = false;
 };

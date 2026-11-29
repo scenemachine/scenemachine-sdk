@@ -11,6 +11,8 @@
  *   is over and to light it.
  */
 
+#if defined(ESP32)   // the hub and LED strips are ESP32-only
+
 #include "SceneMachineLeds.h"
 
 // The RMT's clock, 10 MHz: each tick is a tenth of a microsecond.
@@ -302,3 +304,5 @@ void SceneMachineLeds::draw() {
   }
   showMicros_ = micros() - began;
 }
+
+#endif

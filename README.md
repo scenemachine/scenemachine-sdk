@@ -34,7 +34,7 @@ You need three things:
 
 1. **Open your browser.** Using a laptop, Chromebook, or Android phone, go to https://scenemachine.app (or build your own site using this SDK.)
 2. **Plug in your USB hub.** You can buy one from us, or build your own from the open Arduino designs. Any ESP32 board should work, needing just a few dollars in parts.
-3. **Pair your devices.** Connect to our own open-source LED strips, candles and props, or use devices you may already own from other brands like Kauf, Govee, and Sonos. 
+3. **Pair your devices.** Connect to our own open-source LED strips, candles and props, or use devices you may already own from other brands like Govee and Sonos. KAUF smart bulbs take our firmware and become our own devices. 
 
 After that, you tell the room what to look like ("strips: flames; table: deep red; fog: on"), and the hub makes it happen. 
 
@@ -45,7 +45,7 @@ The aim is to work with as many devices and platforms as we can. Each is a small
 | Devices | Status |
 |---|---|
 | Scene Machine devices (LED strips, candles, props, built from this repository) | The first one works ([HelloDevice](arduino/README.md#building-a-device)); candles next |
-| KAUF smart bulbs | Planned |
+| KAUF smart bulbs, flashed with our firmware | In progress ([SceneMachineKaufBulb](arduino/examples/SceneMachineKaufBulb/README.md)) |
 | Govee lights (over your home network, no cloud) | Planned |
 | Philips Hue | Planned |
 | Sonos speakers | Planned |

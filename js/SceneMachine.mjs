@@ -32,7 +32,7 @@ export class SceneMachine {
 
   /**
    * @param {object} [options]
-   * @param {object[]} [options.plugins] extra plugins (Govee, KAUF, yours);
+   * @param {object[]} [options.plugins] extra plugins (Govee, yours);
    *   Scene Machine's own devices are always included
    * @param {number} [options.refreshMs] how often latest states are re-sent,
    *   default 1000; 0 turns refresh off

@@ -2,7 +2,7 @@
 
 > **Partly built.** This guide describes the SDK as it will be. Built so far: the message format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`), [simulated LED strips](#simulated-leds) with every effect, and [setting up a room](#walk-through-setting-up-a-room): finding devices, blinking, pairing and settings, and the hub's room. Not yet: WebUSB, the hub's USB name, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
 
-The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles and props, and other people's (KAUF and Govee bulbs, and whatever plugins add).
+The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles, props and flashed KAUF bulbs, and other people's (Govee bulbs, and whatever plugins add).
 
 - **For whom:** room-running web apps, makers with their own pages, and hardware makers integrating their own devices.
 - **In scope:** connecting, talking, managing. Connect to a hub, find devices, pair and name them, set their state reliably, update their firmware.
@@ -26,7 +26,7 @@ The source is the product: the files in this folder are exactly what the browser
 
 **TypeScript:** every release includes `.d.ts` type files, generated from the JSDoc. Plain JavaScript in an editor like VS Code gets the same autocomplete from the JSDoc.
 
-`index.mjs` exports `SceneMachine`, the optional plugins (`GoveeLanPlugin`, `KaufPlugin`), and `colors`, a starter set of named colors.
+`index.mjs` exports `SceneMachine`, the optional plugins (`GoveeLanPlugin`, `SimulatedLedsPlugin`), and `colors`, a starter set of named colors.
 
 ## How it fits together
 
@@ -44,7 +44,7 @@ You make **one object**, a `SceneMachine`. Everything else is inside it.
  │        │                                                               │
  │        ▼  "which plugin owns each matching device?"                    │
  │  ┌─ plugins ───────────────────────────────────────────────┐           │
- │  │ SceneMachinePlugin   KaufPlugin   GoveeLanPlugin  (yours)│           │
+ │  │ SceneMachinePlugin   GoveeLanPlugin   (yours)            │           │
  │  │ each turns a state into what its devices understand     │           │
  │  └──────────┬─────────────────┬────────────┬───────────────┘           │
  │             ▼                 ▼            ▼                           │
@@ -105,13 +105,13 @@ When there's no hub, `problem` says why, and so does `hub-changed`:
 
 ### Hub and devices
 
-The **hub** is the board on USB. It reaches **devices** by ESP-NOW radio (ours), on the local network (KAUF, Govee), or on a serial wire. One `SceneMachine` talks to one hub, and so to one room.
+The **hub** is the board on USB. It reaches **devices** by ESP-NOW radio (ours, KAUF bulbs included), on the local network (Govee), or on a serial wire. One `SceneMachine` talks to one hub, and so to one room.
 
 Every device has a **record**: who it is (`id`, `plugin`), what you call it (`name`, `type`, `tags`), and what it reported (firmware, signal). See [The device record](#the-device-record).
 
 **A device keeps its own name, tags and settings.** `addDevice()` stores them on the device itself, in flash, along with its hub's MAC, and the device obeys only that hub from then on. Every state then goes out as one broadcast addressed by name, type or tags, and each device decides for itself whether it's meant: a strip tagged `odd` acts on "strips tagged odd" and ignores the rest.
 
-**So the devices are the record of the room.** When a hub connects, the SDK asks who's there, and the devices paired with that hub join `sm.devices`, as they describe themselves; `devices-changed` fires. A page doesn't have to save anything for our own devices. (Other brands' bulbs can't keep anything, so with their plugins, in milestone 10, a page will save their records and load them with `loadDevices()`. Simulated strips are loaded that way today.)
+**So the devices are the record of the room.** When a hub connects, the SDK asks who's there, and the devices paired with that hub join `sm.devices`, as they describe themselves; `devices-changed` fires. A page doesn't have to save anything for our own devices. (Other brands' bulbs can't keep anything, so with their plugins, in milestone 12, a page will save their records and load them with `loadDevices()`. Simulated strips are loaded that way today.)
 
 ### State, not commands
 
@@ -206,7 +206,7 @@ A device that missed a change catches up within a second, and one that heard it 
 
 ```js
 new SceneMachine({
-  plugins,           // extra plugins (Govee, KAUF, yours); ours is always built in
+  plugins,           // extra plugins (Govee, yours); ours is always built in
   firmwareManifest,  // URL of the firmware manifest; default: the official one
   refreshMs,         // how often latest states are re-sent; default 1000, 0 for never
   statusMs,          // how often plugins are asked for device status; default 10000
@@ -217,7 +217,7 @@ new SceneMachine({
 
 | Method | Returns | What it does |
 |---|---|---|
-| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 12; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
+| `SceneMachine.support()` | `{ usb, via }` | Static. Whether this browser can reach a hub at all, and how (`'webserial'` today; `'webusb'` too from milestone 13; `null` on an iPhone or Safari), so a page can say "Use Chrome on a laptop or Chromebook" before anyone clicks. |
 | `connect()` | `Promise<void>` | Shows the browser's chooser (filtered to ESP32 boards that can be hubs) and connects to the board picked, if it answers like a hub. Must be called from a click. Only needed once: after that the page reconnects by itself ([Connecting](#connecting)). Rejects with `err.code`: `cancelled`, `busy`, `not-a-hub`, `lost` or `no-usb`. |
 | `disconnect()` | `Promise<void>` | Closes the hub; stops reconnecting until `connect()` again. |
 | `connected` | `boolean` | Whether a hub is connected and answering. |
@@ -442,7 +442,7 @@ const results = await sm.updateFirmware(behind.map(b => b.device), {
 // [{ device, ok: true }, { device, ok: false, error }]
 ```
 
-Each plugin delivers its own way: ESP-NOW chunks with acks for ours, HTTP `/update` for KAUF. Plugins without an `update()` (Govee) are never behind.
+Each plugin delivers its own way: ESP-NOW chunks with acks for ours, KAUF bulbs included. Plugins without an `update()` (Govee) are never behind.
 
 ## Writing a plugin
 
@@ -597,7 +597,6 @@ js/
   plugins/
   ✓ SceneMachinePlugin.mjs  our devices, always loaded by SceneMachine.mjs
   ✓ SimulatedLedsPlugin.mjs LED strips drawn on the page
-    KaufPlugin.mjs
     GoveeLanPlugin.mjs
   effects/
   ✓ math.mjs                FastLED's 8-bit math, the twin of SceneMachineMath.cpp

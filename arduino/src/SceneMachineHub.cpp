@@ -12,6 +12,8 @@
  * 4. watchUsb(): notices a computer plugging in, and reports.
  */
 
+#if defined(ESP32)   // the hub and LED strips are ESP32-only
+
 #include "SceneMachineHub.h"
 
 #include <Preferences.h>
@@ -617,3 +619,5 @@ void SceneMachineHub::writeLine(const char *text, size_t len) {
   out[len] = '\n';
   Serial.write((const uint8_t *)text, len + 1);
 }
+
+#endif

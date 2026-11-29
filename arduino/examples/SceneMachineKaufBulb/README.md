@@ -1,0 +1,72 @@
+# SceneMachineKaufBulb
+
+Firmware that turns a KAUF smart bulb into a Scene Machine device.
+
+> **Working on a KAUF A15.** Flashed from stock firmware by [FLASHING.md](FLASHING.md), it pairs with an ESP32 hub and takes the room's states. Tried first on a plain ESP8266 board: pairing, signing, the power budget, blink and rescue mode ([roadmap](../../../ROADMAP.md), milestone 10).
+
+KAUF makes RGBWW smart bulbs (A15, A19, BR30) with an ESP8266 inside, sold ready for Home Assistant. Unlike most smart bulbs, they're made to take custom firmware: their stock firmware has a web page that takes a new image over Wi-Fi.
+
+With this firmware, a KAUF bulb stops being a Wi-Fi bulb. It's one of our own devices, on the radio:
+
+- **Found and paired from the room setup page,** by its nickname, like a strip or a candle, and set up the same way: its name, tags and settings, kept on the bulb.
+- **Signed,** so only its own room's hub can drive it ([SECURITY.md](../../../docs/SECURITY.md)).
+- **Running the room's effects itself,** as a strip of one pixel: a flame flickers, a throb throbs, and fades are smooth. A white (`color: '2700K'`) goes to its white LEDs, warm and cool mixed to match, which looks far better than red, green and blue mixed.
+- **No Wi-Fi, after the first flash.** No venue network, no router, no channel to agree on.
+
+## Why our own firmware, and not a Wi-Fi plugin?
+
+KAUF's stock firmware is good, and a page could drive it over the venue's Wi-Fi. But that puts the room's network in the loop: the hub on the Wi-Fi, every bulb on the Wi-Fi, the radio on whatever channel the router picks, and a room that breaks when the venue changes its password. Our devices never need any of that, and with our firmware, neither does the bulb. It also gets everything our devices have: pairing, signing, settings, effects run on the bulb, and, later, firmware updates over the radio (milestone 11).
+
+## Keeping the bulb safe
+
+**A bulb can cook itself.** It's built to shed the heat of about one channel's worth of LEDs, not all five at full at once. One of our test bulbs went dark for good after a while with red, green, blue and both whites all at full. So `SceneMachineLight` holds the bulb to two limits, every frame, whatever a page asks for:
+
+- **Each channel at most 80%,** KAUF's own figure (their firmware's `max_power`, "a little bit extra headroom").
+- **All the channels together at most one channel's full.** If a frame would add up to more, all of them are dimmed evenly to fit. A white at full is shared between the two white LEDs; a color between red, green and blue.
+
+Neither can be raised from the radio. They're in the sketch, and the budget can't go past one channel's full without changing the library.
+
+## Rescue mode
+
+The bulb has no USB port, so if anything kept it off the radio (a bug, a firmware mistake), there would be no way back in short of opening it up. So: **switch it off and on 5 times quickly,** each time for under 5 seconds.
+
+- Like every Scene Machine device, it forgets its room ([taking a device](../../../docs/SECURITY.md#taking-a-device)).
+- It also opens its own Wi-Fi, `SceneMachine-<its nickname>`, open, for 10 minutes, and **throbs a bright lime** meanwhile, so it's plain it worked. (It's the bulb's own network: not KAUF's, and not yours.) Join it from a computer, open `http://192.168.4.1/`, choose a firmware image (`.bin` or `.bin.gz`) and press Upload. The page says "Update Success! Rebooting..."; the bulb restarts on the new firmware, back on the radio, and its network disappears, so the page then times out. The setup page shows the firmware's version, to check it took.
+
+Anyone near the bulb could upload in those 10 minutes, but only someone at its power can open them.
+
+## What it shows
+
+- **At power-up,** a low red glow, the brand's: alive, and not yet told anything.
+- **Asked to blink,** its whites flash.
+- **Then,** whatever the room sends it.
+
+## Pins and parts
+
+From KAUF's own ESPHome configuration ([kauf-bulb.yaml](https://github.com/KaufHA/kauf-rgbww-bulbs)):
+
+| Channel | Pin |
+|---|---|
+| Red | GPIO4 |
+| Green | GPIO12 |
+| Blue | GPIO14 |
+| Cool white (6600 K) | GPIO5 |
+| Warm white (2800 K) | GPIO13 |
+
+PWM at 250 Hz, as KAUF's. The A15 is rated 5 W at most. Most KAUF bulbs have 1 MB of flash (some newer ones 4 MB, marked "(4m)" after the model number on the housing; our A15 has no such mark); the sketch is built for 1 MB with a small file system for its settings (`eesz=1M64`). Its image is about 390 KB.
+
+## Building it
+
+In the Arduino IDE, add the ESP8266 boards (Preferences → Additional boards manager URLs: `https://arduino.esp8266.com/stable/package_esp8266com_index.json`, then install "esp8266" in the Boards Manager), pick **Generic ESP8266 Module**, Flash Size **1MB (FS:64KB OTA:~470KB)**, and Sketch → Export Compiled Binary. Or from a terminal:
+
+```
+sh arduino/tests/build.sh SceneMachineKaufBulb
+```
+
+Then follow [FLASHING.md](FLASHING.md).
+
+## Open questions
+
+- **Whether one channel's full is the right budget, or too cautious.** The A15 is rated 5 W at most (on its housing); KAUF's documents don't say how that's shared between the channels.
+- **Room for updates over the radio** (milestone 11): 1 MB has to hold this image and a new one side by side.
+- **Whether the stock firmware's Wi-Fi details survive the flash.** Not relied on: this firmware doesn't use Wi-Fi except in rescue mode.

@@ -68,7 +68,7 @@
 // How many devices' last counters the hub keeps in memory.
 #define SM_HUB_HEARD 32
 
-// The radio channel, until setup picks one (ROADMAP.md, milestone 10).
+// The radio channel, until setup picks one (ROADMAP.md, milestone 12).
 #define SM_HUB_CHANNEL 1
 
 

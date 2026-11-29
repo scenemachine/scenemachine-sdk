@@ -178,6 +178,7 @@ Not planned: a possible future milestone, written down so it can be picked up as
 
 - **Fail safe.** Nothing that keeps people safe may depend on the radio. A maglock must open when it loses power, as fire codes require, and an exit must never need a message to open. Jamming, a dead hub, or a dropped packet must leave the room safe, if not playable.
 - **Whoever runs the hub runs the room.** The hub signs whatever comes down its USB cable, so the laptop running the room's page, and whoever can open it, is trusted completely. Browsers help: a web page can open the hub's port only after a person grants it, site by site. Who may open the room's page at all is the app's business (its logins), not the SDK's.
+- **A bulb's rescue mode is trusted the same way.** A KAUF bulb has no USB port, so five quick power cycles open its own Wi-Fi with an upload page for 10 minutes ([SceneMachineKaufBulb](../arduino/examples/SceneMachineKaufBulb/README.md)). Anyone nearby could upload firmware in that window, but opening it takes someone at the bulb's power, who could as well take the bulb.
 - **A device's own USB port is trusted too.** Anything typed into it is obeyed, which is how a device is unpaired by hand. Someone with a cable at the device is already past every defense above.
 - **Firmware updates must be signed** by their publisher and checked before a device switches to the new image (milestone 11), or every other defense can be replaced with one update.
 
@@ -185,5 +186,5 @@ Not planned: a possible future milestone, written down so it can be picked up as
 
 - **The clock-ahead page** ([Level 1](#level-1-accidents)): cap how far `seq` may jump, or have the hub stamp it?
 - **Bigger packets:** move to ESP-NOW v2 with signing, and with it raise the 195-character limit? It needs every device on a v2-capable core, which ours all are.
-- **Devices that aren't ours:** a partner's controller on our radio module (decision 14) gets messages already checked by the module, which would need the room key; KAUF and Govee bulbs have their own security, or none, on the venue's Wi-Fi.
+- **Devices that aren't ours:** a partner's controller on our radio module (decision 14) gets messages already checked by the module, which would need the room key; Govee bulbs have their own security, or none, on the venue's Wi-Fi.
 - **Where the hub's key lives, exactly:** in the hub's normal flash it can be read by anyone who takes the hub and has a USB cable. Fine for level 2; level 3 would want flash encryption on the hub at least.

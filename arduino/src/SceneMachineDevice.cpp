@@ -5,8 +5,7 @@
 
 #include "SceneMachineDevice.h"
 
-#include <Preferences.h>
-#include <esp_random.h>
+#include "SceneMachineStore.h"
 
 #include "SceneMachineHub.h"
 #include "SceneMachineUsb.h"
@@ -15,6 +14,13 @@
 // anyway. It's usually a millisecond or two; a hub that doesn't answer
 // makes the radio retry for longer.
 #define SM_SEND_WAIT_MS 50
+
+// The chip, as a device's `iam` names it: esp32c3, esp32s3, esp8266...
+#if defined(ESP32)
+#define SM_BOARD CONFIG_IDF_TARGET
+#else
+#define SM_BOARD "esp8266"
+#endif
 
 // Where a device keeps its pairing and settings, in flash.
 #define SM_FLASH_NAMESPACE "sm-device"
@@ -116,6 +122,14 @@ bool SceneMachineDevice::setType(const char *type) {
   size_t len = strlen(type);
   if (len > SM_MAX_NAME || !sceneMachineIsWord(type, len)) return false;
   copyText(type_, type, len);
+  return true;
+}
+
+
+bool SceneMachineDevice::setFirmware(const char *version) {
+  size_t len = strlen(version);
+  if (len > SM_MAX_NAME || !sceneMachineIsWord(version, len)) return false;
+  copyText(firmware_, version, len);
   return true;
 }
 
@@ -243,7 +257,7 @@ void SceneMachineDevice::keepSettings() {
     n += snprintf(kept_ + n, sizeof(kept_) - n, "%s%s=%s", n ? "&" : "",
                   s.key, s.value);
   }
-  Preferences flash;
+  SceneMachineStore flash;
   flash.begin(SM_FLASH_NAMESPACE, false);
   flash.putString("cfg", kept_);
   flash.end();
@@ -266,7 +280,7 @@ void SceneMachineDevice::forget() {
     Setting &s = settings_[i];
     changeSetting(s, s.fallback, strlen(s.fallback));
   }
-  Preferences flash;
+  SceneMachineStore flash;
   flash.begin(SM_FLASH_NAMESPACE, false);
   for (const char *key : {"hub", "room", "cfg", "key", "hctr"}) {
     flash.remove(key);
@@ -284,7 +298,7 @@ void SceneMachineDevice::forget() {
 uint64_t SceneMachineDevice::nextCtr() {
   if (ctrNext_ >= ctrHigh_) {
     ctrHigh_ = ctrNext_ + SM_CTR_AHEAD;
-    Preferences flash;
+    SceneMachineStore flash;
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putULong64("ctrhi", ctrHigh_);
     flash.end();
@@ -303,7 +317,7 @@ bool SceneMachineDevice::freshFromHub(const SceneMachineSigned &parts,
   if (!parts.hasCtr || parts.ctr <= lastHubCtr_) return false;
   lastHubCtr_ = parts.ctr;
   if (keep) {
-    Preferences flash;
+    SceneMachineStore flash;
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putULong64("hctr", lastHubCtr_);
     flash.end();
@@ -315,7 +329,7 @@ bool SceneMachineDevice::freshFromHub(const SceneMachineSigned &parts,
 bool SceneMachineDevice::begin() {
   Serial.begin(115200);
   radioOk_ = radio_.begin(SM_HUB_CHANNEL);
-  nextEs_ = esp_random() % 1000000000;   // a fresh start each boot
+  nextEs_ = sceneMachineRandom() % 1000000000;   // a fresh start each boot
 
   uint8_t mac[6];
   char macText[18];
@@ -329,7 +343,7 @@ bool SceneMachineDevice::begin() {
 
   // What the page kept here: pairing, and settings. A pairing with no
   // room key is from before signed messages, and doesn't count.
-  Preferences flash;
+  SceneMachineStore flash;
   flash.begin(SM_FLASH_NAMESPACE, false);
   bool hasHub = flash.getBytes("hub", pairedHub_, 6) == 6;
   paired_ = hasHub && flash.getBytes("key", key_, SM_KEY_SIZE) == SM_KEY_SIZE;
@@ -347,7 +361,11 @@ bool SceneMachineDevice::begin() {
   for (uint8_t i = 0; i < settingCount_; i++) useKept(settings_[i]);
   if (boots >= SM_RESET_BOOTS) {
     Serial.println("# Switched on and off 5 times: forgetting the room");
+    justReset_ = true;
     forget();
+    flash.begin(SM_FLASH_NAMESPACE, false);
+    flash.putUChar("boots", 0);
+    flash.end();
   } else if (hasHub && !paired_) {
     forget();
   } else if (!paired_) {
@@ -384,7 +402,7 @@ void SceneMachineDevice::work() {
   sceneMachineNudgeUsb();
   if (!bootsCleared_ && millis() > SM_RESET_WINDOW_MS) {
     bootsCleared_ = true;
-    Preferences flash;
+    SceneMachineStore flash;
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putUChar("boots", 0);
     flash.end();
@@ -516,7 +534,7 @@ void SceneMachineDevice::takeCommand(const char *text,
     anyWho_ = true;
     lastWho_ = n;
     whoDue_ = true;
-    whoAt_ = millis() + esp_random() % SM_WHO_SPREAD_MS;
+    whoAt_ = millis() + sceneMachineRandom() % SM_WHO_SPREAD_MS;
     whoViaRadio_ = from != nullptr;
     if (from) memcpy(whoTo_, from, 6);
     return;
@@ -543,7 +561,7 @@ void SceneMachineDevice::takeCommand(const char *text,
       return;
     }
     copyText(room_, room.text(), room.length());
-    Preferences flash;
+    SceneMachineStore flash;
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putString("room", room_);
     flash.end();
@@ -628,7 +646,7 @@ void SceneMachineDevice::takePairing(const char *text,
   pkReady_ = false;
   anySeq_ = false;                // this hub's numbers start fresh
   lastHubCtr_ = parts.ctr;
-  Preferences flash;
+  SceneMachineStore flash;
   flash.begin(SM_FLASH_NAMESPACE, false);
   flash.putBytes("hub", pairedHub_, 6);
   flash.putBytes("key", key_, SM_KEY_SIZE);
@@ -653,11 +671,14 @@ void SceneMachineDevice::answerWho(const uint8_t *to) {
   char message[SM_MAX_MESSAGE + 1];
   int n = snprintf(message, sizeof(message),
                    "iam=%s&board=%s&lib=%s&paired=%s", nickname_,
-                   CONFIG_IDF_TARGET, SM_LIBRARY_VERSION, paired);
+                   SM_BOARD, SM_LIBRARY_VERSION, paired);
   if (room_[0]) n += snprintf(message + n, sizeof(message) - n, "&room=%s",
                               room_);
   if (type_[0]) n += snprintf(message + n, sizeof(message) - n, "&type=%s",
                               type_);
+  if (firmware_[0]) {
+    n += snprintf(message + n, sizeof(message) - n, "&fw=%s", firmware_);
+  }
   if (!paired_ && pkReady_) {
     n += snprintf(message + n, sizeof(message) - n, "&pk=%s", pk_);
   }

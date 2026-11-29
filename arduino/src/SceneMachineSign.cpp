@@ -7,9 +7,14 @@
 
 #include <string.h>
 
+#if defined(ESP32)
 #include <esp_random.h>
 #include <mbedtls/md.h>
 #include <mbedtls/sha256.h>
+#else
+#include <Arduino.h>
+#include <bearssl/bearssl.h>
+#endif
 
 static const char BASE64[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -56,15 +61,68 @@ bool sceneMachineUnbase64(const char *text, size_t textLen, uint8_t *out,
 }
 
 
+void sceneMachineRandomBytes(uint8_t *out, size_t len) {
+#if defined(ESP32)
+  esp_fill_random(out, len);
+#else
+  ESP.random(out, len);
+#endif
+}
+
+
+uint32_t sceneMachineRandom() {
+  uint32_t n;
+  sceneMachineRandomBytes((uint8_t *)&n, sizeof(n));
+  return n;
+}
+
+
+// HMAC-SHA256 of text with the key.
+static void hmac(const uint8_t key[SM_KEY_SIZE], const char *text,
+                 size_t len, uint8_t out[32]) {
+#if defined(ESP32)
+  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key,
+                  SM_KEY_SIZE, (const unsigned char *)text, len, out);
+#else
+  br_hmac_key_context keyContext;
+  br_hmac_context context;
+  br_hmac_key_init(&keyContext, &br_sha256_vtable, key, SM_KEY_SIZE);
+  br_hmac_init(&context, &keyContext, 0);
+  br_hmac_update(&context, text, len);
+  br_hmac_out(&context, out);
+#endif
+}
+
+
+// SHA-256 of a secret followed by a label.
+static void sha256(const uint8_t *secret, size_t len, const char *label,
+                   uint8_t out[32]) {
+#if defined(ESP32)
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  mbedtls_sha256_starts(&sha, 0);
+  mbedtls_sha256_update(&sha, secret, len);
+  mbedtls_sha256_update(&sha, (const unsigned char *)label, strlen(label));
+  mbedtls_sha256_finish(&sha, out);
+  mbedtls_sha256_free(&sha);
+#else
+  br_sha256_context sha;
+  br_sha256_init(&sha);
+  br_sha256_update(&sha, secret, len);
+  br_sha256_update(&sha, label, strlen(label));
+  br_sha256_out(&sha, out);
+#endif
+}
+
+
 /**
  * Works out the tag for text, as 8 characters.
  */
 static void tagOf(const uint8_t key[SM_KEY_SIZE], const char *text,
                   size_t len, char out[SM_SIG_CHARS + 1]) {
-  uint8_t hmac[32];
-  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key,
-                  SM_KEY_SIZE, (const unsigned char *)text, len, hmac);
-  sceneMachineBase64(hmac, SIG_BYTES, out);
+  uint8_t full[32];
+  hmac(key, text, len, full);
+  sceneMachineBase64(full, SIG_BYTES, out);
 }
 
 
@@ -136,6 +194,8 @@ bool sceneMachineVerify(const uint8_t key[SM_KEY_SIZE], const char *text,
 }
 
 
+#if defined(ESP32)
+
 // The random numbers mbedTLS asks for: the chip's own generator.
 static int randomBytes(void *, unsigned char *out, size_t len) {
   esp_fill_random(out, len);
@@ -186,12 +246,52 @@ bool SceneMachineKeyExchange::lockKey(const char *theirPublicKey, size_t len,
                                randomBytes, nullptr) != 0) {
     return false;
   }
-  mbedtls_sha256_context sha;
-  mbedtls_sha256_init(&sha);
-  mbedtls_sha256_starts(&sha, 0);
-  mbedtls_sha256_update(&sha, secret, secretLen);
-  mbedtls_sha256_update(&sha, (const unsigned char *)"sm-pair", 7);
-  mbedtls_sha256_finish(&sha, out);
-  mbedtls_sha256_free(&sha);
+  sha256(secret, secretLen, "sm-pair", out);
   return true;
 }
+
+#else
+
+// On the ESP8266, BearSSL's X25519: a private key is 32 random bytes,
+// which it clamps itself, and keys and the secret are little-endian, as
+// RFC 7748 writes them and mbedTLS reads them.
+
+SceneMachineKeyExchange::SceneMachineKeyExchange() {}
+
+
+SceneMachineKeyExchange::~SceneMachineKeyExchange() {
+  memset(private_, 0, sizeof(private_));
+}
+
+
+bool SceneMachineKeyExchange::start(char *publicKey) {
+  started_ = false;
+  sceneMachineRandomBytes(private_, sizeof(private_));
+  uint8_t point[32];
+  const br_ec_impl *x25519 = &br_ec_c25519_m15;
+  if (x25519->mulgen(point, private_, sizeof(private_), BR_EC_curve25519) !=
+      32) {
+    return false;
+  }
+  sceneMachineBase64(point, 32, publicKey);
+  started_ = true;
+  return true;
+}
+
+
+bool SceneMachineKeyExchange::lockKey(const char *theirPublicKey, size_t len,
+                                      uint8_t out[SM_KEY_SIZE]) {
+  uint8_t point[32];
+  if (!started_ || !sceneMachineUnbase64(theirPublicKey, len, point, 32)) {
+    return false;
+  }
+  const br_ec_impl *x25519 = &br_ec_c25519_m15;
+  if (!x25519->mul(point, sizeof(point), private_, sizeof(private_),
+                   BR_EC_curve25519)) {
+    return false;
+  }
+  sha256(point, sizeof(point), "sm-pair", out);
+  return true;
+}
+
+#endif

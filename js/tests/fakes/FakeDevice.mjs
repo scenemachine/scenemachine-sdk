@@ -156,8 +156,8 @@ export class FakeDevice {
     if (this.#pairedTo !== null) {
       paired = this.#pairedTo === asker ? 'here' : 'other';
     }
-    const iam = { iam: this.nickname, board: 'esp32c3', lib: '0.2.0', paired,
-      type: 'led' };
+    const iam = { iam: this.nickname, board: 'esp32c3', lib: '0.2.0',
+      fw: '1.0.0', paired, type: 'led' };
     if (this.#room) iam.room = this.#room;
     if (this.#pairedTo === null) iam.pk = PUBLIC_KEY;
     this.#say(encodeMessage(iam), auth);

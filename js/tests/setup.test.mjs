@@ -61,7 +61,8 @@ test('setup: discover asks who\'s there, and hears every device',
     assert.equal(a.type, 'led');
     assert.deepEqual(a.tags, []);
     assert.equal(a.paired, 'none');
-    assert.equal(a.firmware, '0.2.0');
+    assert.equal(a.firmware, '1.0.0', 'the sketch\'s own version');
+    assert.equal(a.library, '0.2.0');
     assert.equal(a.pk.length, 43, 'a device in no room offers its key');
     assert.deepEqual(a.settings,
       { pixels: 3, order: 'grb', power: 0, reversed: 0, window: 0 });
@@ -107,7 +108,7 @@ test('setup: addDevice pairs it, names it, keeps it', async assert => {
   assert.equal(device.name, 'ceiling');
   assert.equal(device.nickname, 'proud-bayou-sailor');
   assert.equal(device.board, 'esp32c3', 'its chip, from what it said');
-  assert.equal(device.firmware, '0.2.0');
+  assert.equal(device.firmware, '1.0.0');
   assert.deepEqual(device.tags, ['over']);
   assert.equal(device.settings.pixels, 371);
   assert.equal(room.device('ceiling').id, MAC_A);

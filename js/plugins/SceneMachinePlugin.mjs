@@ -335,7 +335,7 @@ export class SceneMachinePlugin {
   #found (mac) {
     const known = this.#heard.get(mac);
     if (!known?.iam || !known.settings) return null;
-    const { iam, board, lib, paired, room, type, pk } = known.iam;
+    const { iam, board, lib, fw, paired, room, type, pk } = known.iam;
     const { name, tags, ...settings } = known.settings;
     return {
       id: mac,
@@ -346,7 +346,8 @@ export class SceneMachinePlugin {
       tags: tags === undefined ? [] : [tags].flat().map(String),
       settings,
       board: board ?? null,
-      firmware: lib === undefined ? null : String(lib),
+      firmware: fw === undefined ? null : String(fw),
+      library: lib === undefined ? null : String(lib),
       paired: paired ?? 'none',
       room: room === undefined ? null : String(room),
       pk: pk === undefined ? null : String(pk),

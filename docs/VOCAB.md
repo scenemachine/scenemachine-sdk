@@ -10,7 +10,7 @@ What each word means in these docs. When a word here is used elsewhere, it means
 - **Prop:** a device players interact with (a keypad, a drawer, a lock), usually one that talks back with events and reports. Every prop is a device.
 - **Page:** the web page (your app) that uses the SDK. It decides what the room should look like and when, and owns the UI, storage and timing.
 - **Operator:** the person running the room from the page.
-- **Plugin:** a class that teaches the SDK one family of devices (our own, Govee, KAUF, ...): how to find them, send them a state and hear back from them ([Writing a plugin](../js/README.md#writing-a-plugin)).
+- **Plugin:** a class that teaches the SDK one family of devices (our own, Govee, ...): how to find them, send them a state and hear back from them ([Writing a plugin](../js/README.md#writing-a-plugin)).
 - **Simulated device:** a device that exists only on the page, drawn on a canvas, such as a strip from `SimulatedLedsPlugin` ([js/README.md](../js/README.md#simulated-leds)). It has a name and tags like a real one, so the same `set()` can reach both.
 - **Pipe:** one of the four ways a plugin reaches hardware through the hub: `espnow`, `serial`, `http`, `udp` ([HUB.md](HUB.md#the-four-pipes)).
 - **Request** and **answer:** a request is one text line the SDK sends the hub over USB (`espnow id=7 * seq=...`); the answer is the one JSON line the hub sends back when it's done, with the same id ([HUB.md](HUB.md#one-answer-for-every-request)).

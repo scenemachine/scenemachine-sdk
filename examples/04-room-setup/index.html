@@ -264,6 +264,7 @@ function describe (device) {
   }
   if (device.type) parts.push(device.type);
   if (device.board) parts.push(chipName(device.board));
+  if (device.firmware) parts.push(`firmware ${device.firmware}`);
   if (device.tags.length > 0) parts.push(`tags ${device.tags.join(', ')}`);
   if (device.settings.pixels !== undefined) {
     parts.push(`${device.settings.pixels} pixels`);
@@ -329,8 +330,10 @@ function showFound () {
       status = `in another room (${room}): to add it here, unpair it ` +
         'there, or switch it off and on 5 times, quickly';
     }
+    let firmware = '';
+    if (one.firmware) firmware = ` · firmware ${one.firmware}`;
     const row = makeRow(one.name, `${one.nickname} · ${one.type} · ` +
-      `${chipName(one.board)} · ${status}`);
+      `${chipName(one.board)}${firmware} · ${status}`);
     if (one.paired === 'other') {
       row.querySelector('.what').classList.add('warn');
     }

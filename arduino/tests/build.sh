@@ -10,8 +10,9 @@
 #   sh arduino/tests/build.sh HelloLeds c3     one sketch, on one board
 #
 # Words narrow it down: a sketch's name, or a board's short name (s3, c3,
-# c6, or esp32 for the original). With none, it builds everything, as
-# before a commit.
+# c6, esp32 for the original, or esp8266). With none, it builds
+# everything, as before a commit. The ESP8266 builds only
+# SceneMachineKaufBulb, the one sketch for it, which builds only there.
 #
 # Why is it slow, and what helps? Each build compiles the library and the
 # sketch for one chip, and there are 4 chips. The boards build at the same
@@ -33,6 +34,7 @@ s3=esp32:esp32:XIAO_ESP32S3:USBMode=hwcdc
 c3=esp32:esp32:esp32c3:CDCOnBoot=cdc
 c6=esp32:esp32:XIAO_ESP32C6
 esp32=esp32:esp32:esp32
+esp8266=esp8266:esp8266:generic:eesz=1M64
 "
 
 # Every sketch: a folder with a .ino of its own name.
@@ -61,7 +63,7 @@ for word in "$@"; do
   done
   if [ $found = 0 ]; then
     echo "No sketch or board called $word. Sketches:$sketches;" \
-      "boards: s3 c3 c6 esp32"
+      "boards: s3 c3 c6 esp32 esp8266"
     exit 1
   fi
 done
@@ -72,6 +74,14 @@ done
 build_board() {
   fqbn=${1#*=}
   for name in $want_sketches; do
+    # The bulb's sketch is for the ESP8266 (a KAUF bulb), and the ESP8266
+    # only for it.
+    case "$fqbn" in esp8266:*) on8266=1 ;; *) on8266=0 ;; esac
+    if [ "$name" = SceneMachineKaufBulb ]; then
+      [ $on8266 = 1 ] || continue
+    else
+      [ $on8266 = 0 ] || continue
+    fi
     sketch="$library/examples/$name/"
     [ -d "$sketch" ] || sketch="$library/tests/$name/"
     dir="$out/$name/$(echo "$fqbn" | tr ':=' '__')"

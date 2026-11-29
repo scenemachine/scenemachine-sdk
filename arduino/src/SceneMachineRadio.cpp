@@ -9,6 +9,10 @@
 
 #include "SceneMachineRadio.h"
 
+// The ESP8266's radio is in SceneMachineRadio8266.cpp; the MAC helpers at
+// the end of this file are for both.
+#if defined(ESP32)
+
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
@@ -167,6 +171,29 @@ void SceneMachineRadio::mac(uint8_t out[6]) {
 }
 
 
+/**
+ * Makes sure ESP-NOW knows a MAC before sending to it. The list of peers
+ * is short, so when it's full the one added longest ago is forgotten; it's
+ * added again if it's ever needed.
+ */
+bool SceneMachineRadio::addPeer(const uint8_t mac[6]) {
+  if (esp_now_is_peer_exist(mac)) return true;
+  if (peerCount_ == SM_MAX_PEERS) {
+    esp_now_del_peer(peers_[0]);
+    memmove(peers_[0], peers_[1], (SM_MAX_PEERS - 1) * 6);
+    peerCount_--;
+  }
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, mac, 6);
+  peer.channel = channel_;
+  if (esp_now_add_peer(&peer) != ESP_OK) return false;
+  memcpy(peers_[peerCount_++], mac, 6);
+  return true;
+}
+
+#endif
+
+
 void SceneMachineRadio::formatMac(const uint8_t mac[6], char *out) {
   snprintf(out, 18, "%02X:%02X:%02X:%02X:%02X:%02X",
            mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
@@ -194,26 +221,5 @@ bool SceneMachineRadio::parseMac(const char *text, size_t len,
     if (i < 5 && text[i * 3 + 2] != ':') return false;
     out[i] = hi * 16 + lo;
   }
-  return true;
-}
-
-
-/**
- * Makes sure ESP-NOW knows a MAC before sending to it. The list of peers
- * is short, so when it's full the one added longest ago is forgotten; it's
- * added again if it's ever needed.
- */
-bool SceneMachineRadio::addPeer(const uint8_t mac[6]) {
-  if (esp_now_is_peer_exist(mac)) return true;
-  if (peerCount_ == SM_MAX_PEERS) {
-    esp_now_del_peer(peers_[0]);
-    memmove(peers_[0], peers_[1], (SM_MAX_PEERS - 1) * 6);
-    peerCount_--;
-  }
-  esp_now_peer_info_t peer = {};
-  memcpy(peer.peer_addr, mac, 6);
-  peer.channel = channel_;
-  if (esp_now_add_peer(&peer) != ESP_OK) return false;
-  memcpy(peers_[peerCount_++], mac, 6);
   return true;
 }
