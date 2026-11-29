@@ -12,7 +12,7 @@
 # Words narrow it down: a sketch's name, or a board's short name (s3, c3,
 # c6, esp32 for the original, or esp8266). With none, it builds
 # everything, as before a commit. The ESP8266 builds only
-# SceneMachineKaufBulb, the one sketch for it, which builds only there.
+# SceneMachineKaufBulb, which builds only there, and CryptoTest.
 #
 # Why is it slow, and what helps? Each build compiles the library and the
 # sketch for one chip, and there are 4 chips. The boards build at the same
@@ -75,11 +75,11 @@ build_board() {
   fqbn=${1#*=}
   for name in $want_sketches; do
     # The bulb's sketch is for the ESP8266 (a KAUF bulb), and the ESP8266
-    # only for it.
+    # only for it and CryptoTest, which builds everywhere.
     case "$fqbn" in esp8266:*) on8266=1 ;; *) on8266=0 ;; esac
     if [ "$name" = SceneMachineKaufBulb ]; then
       [ $on8266 = 1 ] || continue
-    else
+    elif [ "$name" != CryptoTest ]; then
       [ $on8266 = 0 ] || continue
     fi
     sketch="$library/examples/$name/"

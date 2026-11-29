@@ -36,7 +36,8 @@
  *
  * And why a curve between the effects' colors and the LEDs? So equal steps
  * look equal: the eye sees light on a curve, the LEDs give it out in a
- * straight line (toLight() in SceneMachineLight.cpp says more).
+ * straight line (sceneMachineLightCurve() in SceneMachineLightMath.cpp
+ * says more).
  *
  * And why a glow at power-up? So a light that's just been switched on is
  * visibly alive, and visibly not yet told anything: a low red, the brand's,
@@ -49,6 +50,7 @@
 
 #include "SceneMachineDevice.h"
 #include "SceneMachineEffects.h"
+#include "SceneMachineLightMath.h"
 
 // How often the channels are set, at most.
 #define SM_LIGHT_FRAMES_PER_SECOND 50
@@ -117,18 +119,13 @@ class SceneMachineLight {
 
  private:
   void show(float red, float green, float blue, float cool, float warm);
-  static float toLight(float level);
-  bool asWhite(const SceneMachineColor &c, float &cool, float &warm) const;
 
   SceneMachineLayers layers_;
   SceneMachineDevice *me_ = nullptr;
-  int pins_[5] = {-1, -1, -1, -1, -1};
-  uint16_t coolKelvin_ = 6500;
-  uint16_t warmKelvin_ = 2700;
+  int pins_[SM_LIGHT_CHANNELS] = {-1, -1, -1, -1, -1};
+  SceneMachineLightSetup setup_;
   bool inverted_ = false;
   uint16_t frequency_ = 1000;
-  float channelLimit_ = 1;
-  float budget_ = 1;
   bool hasState_ = false;
   uint32_t frameAt_ = 0;
   float levels_[5] = {0, 0, 0, 0, 0};

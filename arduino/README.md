@@ -79,6 +79,15 @@ arduino/
     effects_dump.cpp       the effects, built on a computer for effects_test.py
     names_test.py          checks the nicknames against the shared words
     names_dump.cpp         the nicknames, built on a computer for names_test.py
+    light_test.py          checks the light math: limits, colors, whites
+    light_check.cpp        the checks, built on a computer for light_test.py
+    sign_test.py           checks signing against Python's own HMAC
+    sign_dump.cpp          signing, built on a computer for sign_test.py
+    host_crypto.cpp        SHA-256 and HMAC, for sign_test.py on a computer
+    CryptoTest/            a test tool: signing and the key exchange on a board
+    crypto_test.py         checks an ESP32 and an ESP8266 agree, with CryptoTest
+    Spoofer/               a test tool: plays the attacker, for security_test.py
+    security_test.py       checks signed messages on real boards, under attack
     EventTest/             a test tool: sends an event every 3 seconds
 ```
 
@@ -266,6 +275,18 @@ And the nicknames, whose words must be the JavaScript's, in the same order:
 ```
 python3 arduino/tests/names_test.py
 ```
+
+And a light's math (whites to the white LEDs, the eye's curve, and the limits that keep a bulb from burning out), and signing, against Python's own HMAC:
+
+```
+python3 arduino/tests/light_test.py
+python3 arduino/tests/sign_test.py
+```
+
+**On real boards,** with `pip install pyserial`:
+
+- **The two crypto libraries agree.** An ESP32 signs with mbedTLS, an ESP8266 (a KAUF bulb) with BearSSL. Flash [CryptoTest](tests/CryptoTest/CryptoTest.ino) onto one of each, and run `python3 arduino/tests/crypto_test.py --esp32 <port> --esp8266 <port>`: both sign as Python does, and come to the same key in a key exchange.
+- **A room shrugs off an attacker.** With a hub, [EventTest](tests/EventTest/EventTest.ino) on one board, HelloLeds (or the bulb's firmware) on another, and [Spoofer](tests/Spoofer/Spoofer.ino) on an ESP32 playing the attacker, run `python3 arduino/tests/security_test.py --hub <port> --events <port> --plain <port> --spoofer <port>`. It pairs the EventTest board, then forges states, a huge `seq`, an unpair and a pairing from the hub's own MAC, and plays back a recorded event; every one must be refused or flagged. It touches no other device in range, and leaves the board in no room.
 
 Compile every sketch, examples and test tools, for every hub family (needs `arduino-cli` and the esp32 core):
 

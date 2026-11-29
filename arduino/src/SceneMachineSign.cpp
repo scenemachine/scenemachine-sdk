@@ -11,9 +11,17 @@
 #include <esp_random.h>
 #include <mbedtls/md.h>
 #include <mbedtls/sha256.h>
-#else
+#elif defined(ESP8266)
 #include <Arduino.h>
 #include <bearssl/bearssl.h>
+#else
+// On a computer, for the tests (arduino/tests/sign_test.py): HMAC and
+// SHA-256 come from arduino/tests/host_crypto.cpp, and there's no key
+// exchange.
+#include <stdlib.h>
+void sceneMachineHostHmac(const uint8_t *key, size_t keyLen,
+                          const uint8_t *text, size_t len, uint8_t out[32]);
+void sceneMachineHostSha256(const uint8_t *data, size_t len, uint8_t out[32]);
 #endif
 
 static const char BASE64[] =
@@ -64,8 +72,10 @@ bool sceneMachineUnbase64(const char *text, size_t textLen, uint8_t *out,
 void sceneMachineRandomBytes(uint8_t *out, size_t len) {
 #if defined(ESP32)
   esp_fill_random(out, len);
-#else
+#elif defined(ESP8266)
   ESP.random(out, len);
+#else
+  for (size_t i = 0; i < len; i++) out[i] = rand() & 0xFF;
 #endif
 }
 
@@ -83,13 +93,15 @@ static void hmac(const uint8_t key[SM_KEY_SIZE], const char *text,
 #if defined(ESP32)
   mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key,
                   SM_KEY_SIZE, (const unsigned char *)text, len, out);
-#else
+#elif defined(ESP8266)
   br_hmac_key_context keyContext;
   br_hmac_context context;
   br_hmac_key_init(&keyContext, &br_sha256_vtable, key, SM_KEY_SIZE);
   br_hmac_init(&context, &keyContext, 0);
   br_hmac_update(&context, text, len);
   br_hmac_out(&context, out);
+#else
+  sceneMachineHostHmac(key, SM_KEY_SIZE, (const uint8_t *)text, len, out);
 #endif
 }
 
@@ -105,12 +117,20 @@ static void sha256(const uint8_t *secret, size_t len, const char *label,
   mbedtls_sha256_update(&sha, (const unsigned char *)label, strlen(label));
   mbedtls_sha256_finish(&sha, out);
   mbedtls_sha256_free(&sha);
-#else
+#elif defined(ESP8266)
   br_sha256_context sha;
   br_sha256_init(&sha);
   br_sha256_update(&sha, secret, len);
   br_sha256_update(&sha, label, strlen(label));
   br_sha256_out(&sha, out);
+#else
+  uint8_t joined[64 + 16];
+  size_t labelLen = strlen(label);
+  if (len > 64) len = 64;
+  if (labelLen > 16) labelLen = 16;
+  memcpy(joined, secret, len);
+  memcpy(joined + len, label, labelLen);
+  sceneMachineHostSha256(joined, len + labelLen, out);
 #endif
 }
 
@@ -250,7 +270,7 @@ bool SceneMachineKeyExchange::lockKey(const char *theirPublicKey, size_t len,
   return true;
 }
 
-#else
+#elif defined(ESP8266)
 
 // On the ESP8266, BearSSL's X25519: a private key is 32 random bytes,
 // which it clamps itself, and keys and the secret are little-endian, as
@@ -291,6 +311,31 @@ bool SceneMachineKeyExchange::lockKey(const char *theirPublicKey, size_t len,
     return false;
   }
   sha256(point, sizeof(point), "sm-pair", out);
+  return true;
+}
+
+#else
+
+// On a computer there's no key exchange (the boards' libraries do it; the
+// tests check the rest), so it never starts.
+SceneMachineKeyExchange::SceneMachineKeyExchange() {}
+
+
+SceneMachineKeyExchange::~SceneMachineKeyExchange() {}
+
+
+bool SceneMachineKeyExchange::start(char *publicKey) {
+  publicKey[0] = 0;
+  memset(private_, 0, sizeof(private_));
+  started_ = false;
+  return false;
+}
+
+
+bool SceneMachineKeyExchange::lockKey(const char *, size_t,
+                                      uint8_t out[SM_KEY_SIZE]) {
+  if (!started_) return false;
+  sha256(private_, sizeof(private_), "sm-pair", out);
   return true;
 }
 
