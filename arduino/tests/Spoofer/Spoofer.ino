@@ -11,6 +11,8 @@
  *   mac AA:BB:CC:DD:EE:FF   take this MAC
  *   send * <text>           broadcast the text, as it is
  *   send AA:..:FF <text>    send it to one board
+ *   sendhex <* or MAC> <hex> send these bytes, as they are (a firmware
+ *                           chunk, say, which isn't text)
  *
  * It prints every packet it hears: `heard <from> <text>`. With the hub's
  * MAC, that includes what devices send the hub.
@@ -75,10 +77,19 @@ void loop() {
   if (line.startsWith("mac ")) {
     uint8_t mac[6];
     if (parseMac(line.c_str() + 4, mac)) startRadio(mac);
-  } else if (line.startsWith("send ")) {
-    int space = line.indexOf(' ', 5);
-    String to = line.substring(5, space);
+  } else if (line.startsWith("send ") || line.startsWith("sendhex ")) {
+    bool hex = line.startsWith("sendhex ");
+    int from = hex ? 8 : 5;
+    int space = line.indexOf(' ', from);
+    String to = line.substring(from, space);
     String text = line.substring(space + 1);
+    if (hex) {
+      String bytes;
+      for (unsigned i = 0; i + 1 < text.length(); i += 2) {
+        bytes += (char)strtol(text.substring(i, i + 2).c_str(), nullptr, 16);
+      }
+      text = bytes;
+    }
     uint8_t mac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     if (to != "*" && !parseMac(to.c_str(), mac)) return;
     if (!esp_now_is_peer_exist(mac)) {

@@ -244,6 +244,21 @@ export class Room {
   }
 
   /**
+   * Puts new firmware on one device, through its plugin.
+   *
+   * @param {object} device a record, or what discover() found
+   * @param {Uint8Array} image
+   * @param {object} entry its manifest entry
+   * @param {object} options { onProgress, downgrade }
+   * @returns {Promise<void>}
+   */
+  async updateFirmware (device, image, entry, options = {}) {
+    const plugin = this.#pluginFor(device, 'update');
+    await plugin.update(this.#hubFor(plugin), device, image, entry,
+      { ...options, clock: this.#clock });
+  }
+
+  /**
    * Makes a device blink, so a person can see which one it is.
    *
    * @param {object} device a device record, or what discover() found
@@ -471,11 +486,14 @@ export class Room {
     const saved = { id, plugin, name, type, tags, nickname, settings,
       paired: true, data: before?.data ?? {} };
     const live = {
-      board: found.board ?? null, firmware: found.firmware ?? null,
+      board: found.board ?? null,
+      firmware: found.firmware ?? null,
+      firmwareName: found.firmwareName ?? null,
+      flash: found.flash ?? null,
     };
     const same = before && JSON.stringify(savedOf(before)) ===
-      JSON.stringify(savedOf(saved)) && before.board === live.board &&
-      before.firmware === live.firmware;
+      JSON.stringify(savedOf(saved)) &&
+      Object.entries(live).every(([key, value]) => before[key] === value);
     if (same) return;
     try {
       this.#registry.put(saved);

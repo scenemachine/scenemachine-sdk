@@ -1,12 +1,12 @@
 # Flashing a KAUF bulb
 
-From a bulb fresh out of the box to a Scene Machine device. You need the bulb in a lamp you can switch on and off, a phone, a computer on the same Wi-Fi, and the firmware image ([building it](README.md#building-it)).
+From a bulb fresh out of the box to a Scene Machine device. You need the bulb in a lamp you can switch on and off, a phone, a computer on the same Wi-Fi, and the firmware image: download the latest from [scenemachine.app/firmware/kaufbulb](https://scenemachine.app/firmware/kaufbulb/), or build it yourself (step 1).
 
 > **Followed once,** with a KAUF A15 on stock firmware v1.96 (2026-11-29). Steps 2 to 5 say what we saw.
 
 ## 1. Make the image
 
-Build the sketch (Sketch → Export Compiled Binary, or `sh arduino/tests/build.sh SceneMachineKaufBulb`), and compress the `.bin` it makes:
+Skip this with the downloaded `SceneMachineKaufBulb-x.x.x.bin.gz`. To build your own instead, build the sketch (Sketch → Export Compiled Binary, or `sh arduino/tests/build.sh SceneMachineKaufBulb`), and compress the `.bin` it makes:
 
 ```
 gzip -9 -k SceneMachineKaufBulb.ino.bin
@@ -47,7 +47,7 @@ After those 15 dark seconds, the bulb **glows a low red**: that's our firmware, 
 
 ## 6. Add it to a room
 
-With a hub plugged in, open [examples/04-room-setup](../../../examples/04-room-setup/): Find devices, and the bulb shows up by its nickname, as a `bulb`. Blink it to be sure, then Add it.
+With a hub plugged in, open [examples/04-room-setup](../../../examples/04-room-setup/): Find devices, and the bulb shows up by its nickname, as a `bulb`. Blink it to be sure, then Add it. From now on, newer firmware reaches it from the same page, over the radio: **Check for updates**, then **Update** ([README.md, "Updates"](README.md#updates)).
 
 ## If something goes wrong
 
@@ -58,6 +58,6 @@ With a hub plugged in, open [examples/04-room-setup](../../../examples/04-room-s
   4. **On** until it shows **yellow**, then off for a beat. *(4)*
   5. **On,** and leave it on: it **throbs green**. *(5)*
 
-  No color at an **On** means the off before it was too short: start again from step 1. While it throbs green, it has its own Wi-Fi, `SceneMachine-<nickname>`, until it's switched off. Join that from a computer and browse to `http://192.168.4.1/`. Press **Choose firmware file** and pick the `SceneMachineKaufBulb-x.x.x.bin.gz`: it uploads straight away, the button says "Uploading...", and then the page says **Done** in green. The bulb restarts on the new firmware and its network closes, so the page stops loading: that's expected. Rejoin your own Wi-Fi; the setup page shows the bulb's firmware version, to check it took. (Firmware 0.2.3 and older show amber instead of the traffic light, close the network after 10 minutes, and have a plainer page with an Upload button.)
+  No color at an **On** means the off before it was too short: start again from step 1. While it throbs green, it has its own Wi-Fi, `SceneMachine-<nickname>`, until it's switched off. Join that from a computer and browse to `http://192.168.4.1/`. Press **Choose firmware file** and pick the `SceneMachineKaufBulb-x.x.x.bin.gz`: it uploads straight away, the button says "Uploading...", and then the page says **Success!** in green. The bulb restarts on the new firmware and its network closes, so the page stops loading: that's expected. Rejoin your own Wi-Fi; the setup page shows the bulb's firmware version, to check it took. (Firmware 0.2.3 and older show amber instead of the traffic light, close the network after 10 minutes, and have a plainer page with an Upload button.)
 - **The upload is refused as too big:** check it's the `.bin.gz`, not the `.bin`.
 - **Don't flash WLED, or other firmware not made for these bulbs.** KAUF warns against it; their pins and power aren't what other firmware expects.

@@ -168,6 +168,17 @@ bool SceneMachineDevice::setFirmware(const char *version) {
 }
 
 
+bool SceneMachineDevice::setFirmware(const char *name, const char *version) {
+  size_t len = strlen(name);
+  if (len > SM_MAX_FIRMWARE_NAME || !sceneMachineIsWord(name, len) ||
+      !setFirmware(version)) {
+    return false;
+  }
+  update_.setFirmware(name, version);
+  return true;
+}
+
+
 bool SceneMachineDevice::setTags(const char *tags) {
   size_t len = strlen(tags);
   if (len > SM_MAX_TAGS || (len > 0 && !isWords(tags, len))) return false;
@@ -438,6 +449,13 @@ bool SceneMachineDevice::newState() {
  */
 void SceneMachineDevice::work() {
   sceneMachineNudgeUsb();
+  sceneMachineProbation(radioOk_);
+  update_.checkIdle();
+  if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) {
+    Serial.println("# Restarting on the new firmware");
+    Serial.flush();
+    ESP.restart();
+  }
   if (!bootsCleared_ && millis() > SM_RESET_WINDOW_MS) {
     bootsCleared_ = true;
     SceneMachineStore flash;
@@ -461,7 +479,11 @@ void SceneMachineDevice::readRadio() {
   if (!radioOk_) return;
   SceneMachinePacket packet;
   while (radio_.receive(packet)) {
-    take((const char *)packet.data, packet.len, packet.from);
+    if (packet.len > 5 && packet.data[0] == SM_UPDATE_PACKET) {
+      takeChunk(packet);
+    } else {
+      take((const char *)packet.data, packet.len, packet.from);
+    }
   }
 }
 
@@ -592,6 +614,11 @@ void SceneMachineDevice::takeCommand(const char *text,
   if (!trusted) return;
   if (from && paired_ && !freshFromHub(parts, true)) return;
 
+  if (heard_["upd"].exists()) {
+    if (from) takeUpdate(from);   // over the radio only: USB has its own way
+    return;
+  }
+
   SceneMachineValue room = heard_["room"];
   if (room.exists() && paired_ && heard_.keys() == 1) {
     if (room.length() > SM_MAX_NAME ||
@@ -717,6 +744,17 @@ void SceneMachineDevice::answerWho(const uint8_t *to) {
   if (firmware_[0]) {
     n += snprintf(message + n, sizeof(message) - n, "&fw=%s", firmware_);
   }
+  if (update_.firmwareName()[0]) {
+    n += snprintf(message + n, sizeof(message) - n, "&fwname=%s",
+                  update_.firmwareName());
+  }
+#if defined(ESP32)
+  uint32_t flashBytes = ESP.getFlashChipSize();
+#else
+  uint32_t flashBytes = ESP.getFlashChipRealSize();
+#endif
+  n += snprintf(message + n, sizeof(message) - n, "&flash=%lu",
+                (unsigned long)(flashBytes / (1024 * 1024)));
   if (!paired_ && pkReady_) {
     n += snprintf(message + n, sizeof(message) - n, "&pk=%s", pk_);
   }
@@ -1004,4 +1042,112 @@ void SceneMachineDevice::sendNextPacket() {
     sending_ = true;
     sentAt_ = millis();
   }
+}
+
+
+/**
+ * An update's messages (docs/MESSAGE_FORMAT.md, "Firmware updates"):
+ * - `upd=<name>&v=<version>&board=<board>&size=<bytes>&sha=<SHA-256>`,
+ *   with `down=1` for an older version on purpose: what the image is.
+ *   Refused at once if it isn't for this firmware and board; the same
+ *   image again is answered with how much has come, so it can go on.
+ * - `upd=sig&sig=<signature>`: the publisher's, over what the image is.
+ *   If it's right, room is made, and chunks are taken.
+ * A paired device takes them only from its hub (signed and fresh, checked
+ * before this); one in no room from any hub, though only its own hub may
+ * ask for an older version.
+ */
+void SceneMachineDevice::takeUpdate(const uint8_t *from) {
+  SceneMachineValue upd = heard_["upd"];
+  if (upd.is("sig")) {
+    if (memcmp(from, updateFrom_, 6) != 0) return;
+    SceneMachineValue sig = heard_["sig"];
+    const char *why = update_.sign(sig.text(), sig.length());
+    if (why) {
+      answerUpdate("no", why);
+    } else {
+      chunksSince_ = 0;
+      answerUpdate("ok");
+    }
+    return;
+  }
+  uint64_t size;
+  SceneMachineValue v = heard_["v"];
+  SceneMachineValue board = heard_["board"];
+  SceneMachineValue sha = heard_["sha"];
+  if (!heard_["size"].toCounter(size) || size > 0xFFFFFFFFULL ||
+      !v.exists() || !board.exists() || !sha.exists()) {
+    return;
+  }
+  bool downgrade = paired_ && heard_["down"].is("1");
+  memcpy(updateFrom_, from, 6);
+  const char *why = update_.start(upd.text(), upd.length(), board.text(),
+                                  board.length(), v.text(), v.length(),
+                                  (uint32_t)size, sha.text(), sha.length(),
+                                  downgrade);
+  if (why) {
+    answerUpdate("no", why);
+  } else if (update_.active()) {
+    answerUpdate("ok");           // the same image: go on from here
+  }
+}
+
+
+/**
+ * One chunk of an update: SM_UPDATE_PACKET, where it goes (4 bytes, least
+ * significant first), then the bytes. Only from whoever started the
+ * update. Every SM_UPDATE_ANSWER_EVERY chunks, and at any chunk out of
+ * order (a lost one, or one sent again), the device answers how much it
+ * has, so the sender knows where to go on. The last one is checked,
+ * written, and the device restarts on the new firmware a moment later.
+ */
+void SceneMachineDevice::takeChunk(const SceneMachinePacket &packet) {
+  if (!update_.active() || memcmp(packet.from, updateFrom_, 6) != 0) return;
+  const uint8_t *d = packet.data;
+  uint32_t offset = d[1] | (uint32_t)d[2] << 8 | (uint32_t)d[3] << 16 |
+                    (uint32_t)d[4] << 24;
+  int took = update_.take(offset, d + 5, packet.len - 5);
+  if (took < 0) {
+    answerUpdate("no", update_.why());
+    return;
+  }
+  if (took == 0) {
+    if (millis() - updateAnsweredAt_ >= 100) answerUpdate("have");
+    return;
+  }
+  if (update_.done()) {
+    const char *why = update_.finish();
+    if (why) {
+      answerUpdate("no", why);
+      return;
+    }
+    answerUpdate("done");
+    Serial.println("# New firmware in: restarting in a moment");
+    restartAt_ = millis() + 1000;  // time for the answer to go out
+    if (!restartAt_) restartAt_ = 1;
+    return;
+  }
+  if (++chunksSince_ >= SM_UPDATE_ANSWER_EVERY) answerUpdate("have");
+}
+
+
+/**
+ * Answers the update's sender: `upd=ok&have=N`, `upd=have&have=N`,
+ * `upd=done`, or `upd=no&why=<reason>`.
+ */
+void SceneMachineDevice::answerUpdate(const char *what, const char *why) {
+  char message[SM_MAX_MESSAGE + 1];
+  int n;
+  if (why) {
+    n = snprintf(message, sizeof(message), "upd=no&why=%s", why);
+    Serial.printf("# Update refused: %s\n", why);
+  } else if (strcmp(what, "done") == 0) {
+    n = snprintf(message, sizeof(message), "upd=done");
+  } else {
+    n = snprintf(message, sizeof(message), "upd=%s&have=%lu", what,
+                 (unsigned long)update_.have());
+  }
+  chunksSince_ = 0;
+  updateAnsweredAt_ = millis();
+  sendMessage(message, n, updateFrom_);
 }

@@ -274,6 +274,12 @@ void SceneMachineLeds::draw() {
   // strip is reversed, and from the window's start in a longer strip.
   uint16_t total = windowTotal_ ? windowTotal_ : count_;
 
+  // An update coming in: the strip fills as it does, dark blue rising to
+  // bright cyan, so nobody switches it off meanwhile.
+  float progress = me_ ? me_->updateProgress() : -1;
+  uint16_t filled = progress >= 0 ? (uint16_t)(progress * count_ + 0.999f) : 0;
+  SceneMachineColor updating(0, progress * 255, 40 + progress * 215);
+
   uint32_t began = micros();
   layers_.tidy(now);
   uint32_t red = 0;
@@ -282,7 +288,9 @@ void SceneMachineLeds::draw() {
   for (uint16_t i = 0; i < count_; i++) {
     uint16_t place = windowStart_ + (reversed_ ? count_ - 1 - i : i);
     SceneMachineColor c;
-    if (lit) {
+    if (progress >= 0) {
+      if (i < filled) c = updating;
+    } else if (lit) {
       c = SceneMachineColor(255, 255, 255);
     } else if (!blinking) {
       c = layers_.draw(now, place, total);

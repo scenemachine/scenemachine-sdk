@@ -50,7 +50,7 @@ The network pipes need the hub on Wi-Fi. Without it they answer with `no-lan`, a
 
 The browser and the hub exchange lines over USB. Requests go down as plain text, one line each, so you can drive a hub by hand from the Arduino Serial Monitor (115200 baud, newline). Everything coming back is one JSON line per event.
 
-> **Built so far:** `hub status`, `hub room=` (milestone 7), `hub pair` and signing (milestone 9), and the `espnow` pipe. The other pipes, and the hub's USB name and landing page, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
+> **Built so far:** `hub status`, `hub room=` (milestone 7), `hub pair` and signing (milestone 9), the `espnow` pipe, and firmware updates: `chunk`, `hub upd` and `hub chunk` (milestone 11). The other pipes, and the hub's USB name and landing page, come with the milestones that need them ([roadmap](../ROADMAP.md)). They're shown below under "later".
 
 ```
 → hub id=1 status
@@ -58,9 +58,9 @@ The browser and the hub exchange lines over USB. Requests go down as plain text,
 → espnow id=3 02:00:00:00:00:01 seq=1043&toName=vault-lock&ack=1&locked=0
 → hub id=4 room=choshu-north
 
-← {"ev":"hub","id":1,"kind":"hub","protocol":2,"firmware":"0.2.0","chip":"esp32s3",
-    "usb":"jtag","mac":"02:00:00:00:00:0A","channel":1,"queue":8,"room":"",
-    "signed":true,"radio":true,"dropped":0,"uptime":81234}
+← {"ev":"hub","id":1,"kind":"hub","protocol":2,"firmware":"0.3.0","fwname":"hub",
+    "flash":4,"chip":"esp32s3","usb":"jtag","mac":"02:00:00:00:00:0A","channel":1,
+    "queue":8,"room":"","signed":true,"radio":true,"dropped":0,"uptime":81234}
 ← {"ev":"sent","id":3,"ok":true}
 ← {"ev":"sent","id":2}
 ← {"ev":"espnow","from":"02:00:00:00:00:01","rssi":-71,"auth":"ok","message":"ack=1043&name=vault-lock"}
@@ -79,7 +79,9 @@ later:
 - **A request is `<pipe> id=<n> <the rest>`.** The pipe says what it's for: `hub` for the hub itself, `espnow` for the radio. The id is a whole number of up to 12 digits, chosen by the SDK. It's separate from any `seq` in the message, because the hub never reads messages, a confirmed state resends the same `seq` many times, and `got=` messages and the other pipes have no `seq` at all. A request typed by hand may leave the id out; its answer then has none either.
 - **`espnow` takes an address and a message.** `*` broadcasts; a MAC (`AA:BB:CC:DD:EE:FF`, either case) sends to one device. Everything after the address's space is the message ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md)), passed on as it is, apart from the signature the hub puts on the end ([Signing](#signing)). It checks only what the radio needs: 1 to 220 bytes (leaving room for the signature), and no control characters.
 - **`hub pair <MAC> <public key> [<room>]`** pairs a device in no room: the hub does the key exchange, using the public key from the device's `iam`, and sends the device the room key, locked. The room is the hub's own unless given. Answered like a message to one device, `{"ev":"sent","id":5,"ok":true}`, once the radio has delivered it; the device's `iam` follows. It takes the hub about a quarter of a second.
-- **`hub` requests are for the hub itself.** Today: `status`, and `room=<room>`, which saves the hub's room in its flash and answers with the report. Later, `name` and `url`, saved too and taking effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)); until then they're answered with `unsupported`. Unlike messages, a name and URL may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio. A room does go over the radio, to devices being paired, so it follows the rule for names: letters, digits, `.`, `_` and `-`, at most 32.
+- **`chunk <MAC> <where> <base64>`** sends one piece of a firmware update to a device: up to 240 bytes of the image, in URL-safe base64, and where in the image it goes ([MESSAGE_FORMAT.md, "Firmware updates"](MESSAGE_FORMAT.md#firmware-updates)). The hub sends it as a raw packet (`0x01`, the place in 4 bytes, then the bytes), unsigned, since the image is checked whole by its own signature; answered like a message to one device. The update's own messages (`upd=...`) go by `espnow`, signed as usual.
+- **`hub upd <message>` and `hub chunk <where> <base64>`** update the hub itself, over USB, with the same messages and pieces a device takes over the radio. Each is answered with what a device would say, `{"ev":"upd","id":7,"answer":"upd=have&have=3840"}`: `upd=wait` after the start (the signature is next), `upd=ok&have=0` once the signature checks out, `upd=have&have=N` after each piece, `upd=done` after the last, or `upd=no&why=...`. After `done` the hub restarts on the new firmware, and its first 30 seconds are on probation, as a device's are.
+- **`hub` requests are for the hub itself.** Today: `status`, `room=<room>`, and `upd` and `chunk` (above); which saves the hub's room in its flash and answers with the report. Later, `name` and `url`, saved too and taking effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)); until then they're answered with `unsupported`. Unlike messages, a name and URL may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio. A room does go over the radio, to devices being paired, so it follows the rule for names: letters, digits, `.`, `_` and `-`, at most 32.
 - **Lines end with a newline.** A carriage return is ignored, and so is a blank line.
 
 ### One answer for every request
@@ -91,6 +93,8 @@ Every request gets exactly one answer, carrying its id, once it's done:
 | a broadcast | `{"ev":"sent","id":2}` after its 5th copy. No `ok`: nothing acks a broadcast. |
 | a unicast | `{"ev":"sent","id":3,"ok":true}` once the device's radio acked it, or `"ok":false` if it never did (the radio retries by itself first). |
 | `hub status`, `hub room=` | the report (below), with the id |
+| `chunk` | as a unicast |
+| `hub upd`, `hub chunk` | `{"ev":"upd","id":7,"answer":"..."}` |
 | anything that can't be done | `{"ev":"error","id":4,"error":"bad address"}` |
 
 The errors are:
@@ -105,6 +109,8 @@ The errors are:
 - `radio refused`
 - `bad room`: a character a room can't have
 - `bad key`: `hub pair` with a public key that isn't one
+- `bad chunk`: a `chunk` whose place or base64 isn't right, or more than 240 bytes
+- `bad update`: a `hub upd` that isn't an update's message
 - `unsupported`: `name` and `url`, until the hub's USB-OTG firmware
 - `bad id`, answered without an id, since the id is what was wrong
 
@@ -151,7 +157,9 @@ The hub describes itself in one `hub` event:
 |---|---|---|
 | `kind` | `hub` | always `hub` |
 | `protocol` | `2` | this protocol's version; it changes only when an older SDK couldn't talk to the hub (2: signing and `hub pair`) |
-| `firmware` | `0.2.0` | the hub firmware's version |
+| `firmware` | `0.3.0` | the hub firmware's version |
+| `fwname` | `hub` | its firmware's name, for updates ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#firmware-updates)) |
+| `flash` | `4` | its flash, in MB |
 | `chip` | `esp32s3` | the chip family: `esp32s3`, `esp32c3`, `esp32c6`, `esp32`, ... |
 | `usb` | `jtag` | how it reaches USB: `otg`, `jtag` or `bridge` ([Hub boards](#hub-boards)) |
 | `mac` | `02:00:00:00:00:0A` | its radio's MAC; devices store it when paired |

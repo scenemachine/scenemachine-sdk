@@ -23,12 +23,27 @@ import { Room } from './internal/Room.mjs';
 import { UsbLink, choose } from './internal/UsbLink.mjs';
 import { realClock } from './internal/clock.mjs';
 import { SceneMachinePlugin } from './plugins/SceneMachinePlugin.mjs';
+import {
+  DEFAULT_MANIFEST, readManifest, newestImage, downloadImage, compareVersions,
+  base64url, startMessage,
+} from './internal/firmware.mjs';
+
+// The hub's own update: how many chunks are in flight at once (its queue).
+const HUB_CHUNKS_AT_ONCE = 8;
+const HUB_CHUNK = 240;
+
+// How long after an update the devices are asked who they are again, so
+// their new versions show: time to restart, and start the radio.
+const AFTER_UPDATE_MS = 5000;
 
 export class SceneMachine {
   #room;
   #hub;
   #usb;
+  #clock;
   #lastStatus = '';
+  #manifestUrl;
+  #fetch;
 
   /**
    * @param {object} [options]
@@ -38,11 +53,15 @@ export class SceneMachine {
    *   default 1000; 0 turns refresh off
    * @param {number} [options.statusMs] how often to ask devices for status
    *   (from a later milestone)
-   * @param {string} [options.firmwareManifest] the firmware list's URL
-   *   (from a later milestone)
+   * @param {string} [options.firmwareManifest] the firmware list's URL;
+   *   default ours, on scenemachine.app
    */
-  constructor ({ plugins = [], refreshMs = 1000 } = {}) {
+  constructor ({ plugins = [], refreshMs = 1000,
+    firmwareManifest = DEFAULT_MANIFEST, fetch = globalThis.fetch } = {}) {
     const clock = realClock;
+    this.#clock = clock;
+    this.#manifestUrl = firmwareManifest;
+    this.#fetch = (...args) => fetch(...args);
     const serial = globalThis.navigator?.serial ?? null;
     this.#hub = new Hub({
       clock,
@@ -363,8 +382,135 @@ export class SceneMachine {
     return this.#room.removeDevice(name);
   }
 
-  async checkFirmware () { throw notYet('checkFirmware', 11); }
-  async updateFirmware () { throw notYet('updateFirmware', 11); }
+  /**
+   * Who's behind the firmware list: the room's devices, any found ones
+   * passed in (a fresh device can be brought up to date before it's
+   * added), and the hub. Only devices whose sketch names its firmware
+   * (me.setFirmware(name, version)) can be checked.
+   *
+   * @example
+   * const behind = await sm.checkFirmware();
+   * // [{ name: 'ceiling', current: '0.3.0', latest: '0.3.1', ... }]
+   *
+   * @param {{found?: object[]}} [options] found devices to check too
+   * @returns {Promise<object[]>} { name, device (the record or found one;
+   *   null for the hub), hub (true for the hub), current, latest, entry }
+   * @throws {Error} code 'manifest' if the list can't be read
+   */
+  async checkFirmware ({ found = [] } = {}) {
+    const manifest = await readManifest(this.#manifestUrl, this.#fetch);
+    const behind = [];
+    const seen = new Set();
+    for (const device of [...this.devices, ...found]) {
+      if (seen.has(device.id)) continue;
+      seen.add(device.id);
+      if (!device.firmwareName || !device.board) continue;
+      const entry = newestImage(manifest, device.firmwareName, device.board);
+      if (!entry || compareVersions(entry.version, device.firmware ?? '0') <= 0) {
+        continue;
+      }
+      behind.push({ name: device.name, device, hub: false,
+        current: device.firmware, latest: entry.version, entry,
+        manifest: manifest.url });
+    }
+    const hub = this.hub;
+    if (hub?.fwname && hub.chip) {
+      const entry = newestImage(manifest, hub.fwname, hub.chip);
+      if (entry && compareVersions(entry.version, hub.firmware) > 0) {
+        behind.push({ name: 'hub', device: null, hub: true,
+          current: hub.firmware, latest: entry.version, entry,
+          manifest: manifest.url });
+      }
+    }
+    return behind;
+  }
+
+  /**
+   * Puts new firmware on devices, one at a time, then the hub (which
+   * restarts, and reconnects by itself). Each image is downloaded and
+   * checked against the list; each device checks the publisher's signature
+   * itself, and switches only once all of it has come. Devices show their
+   * progress, dark blue rising to cyan. Then the room is asked who's
+   * there, so the new versions show.
+   *
+   * @example
+   * const results = await sm.updateFirmware(behind, {
+   *   onProgress: ({ name, percent }) => { bars[name].value = percent; },
+   * });
+   *
+   * @param {object[]} items what checkFirmware() gave
+   * @param {object} [options]
+   * @param {function({name: string, percent: number}): void}
+   *   [options.onProgress]
+   * @returns {Promise<object[]>} { name, ok, error }, for each
+   */
+  async updateFirmware (items, { onProgress = () => {} } = {}) {
+    const results = [];
+    const ordered = [...items.filter(i => !i.hub), ...items.filter(i => i.hub)];
+    for (const item of ordered) {
+      const progress = ({ have, size }) => onProgress({
+        name: item.name, percent: Math.floor(100 * have / size),
+      });
+      try {
+        const image = await downloadImage({ url: item.manifest }, item.entry,
+          this.#fetch);
+        if (item.hub) {
+          await this.#updateHub(image, item.entry, progress);
+        } else {
+          await this.#room.updateFirmware(item.device, image, item.entry,
+            { onProgress: progress });
+        }
+        results.push({ name: item.name, ok: true });
+      } catch (error) {
+        results.push({ name: item.name, ok: false, error });
+      }
+    }
+    if (results.some(r => r.ok) && this.connected) {
+      await this.#clock.sleep(AFTER_UPDATE_MS);
+      if (this.connected) await this.discover().catch(() => {});
+    }
+    return results;
+  }
+
+  /**
+   * The hub's own update, over its USB line: the same start and signature
+   * a device takes, then the image in chunks, a few in flight at once.
+   * The hub restarts on it at the end.
+   */
+  async #updateHub (image, entry, onProgress) {
+    const ask = async text => {
+      const said = await this.#hub.command(text);
+      const answer = Object.fromEntries(String(said.answer ?? '')
+        .split('&').map(part => part.split('=')));
+      if (answer.upd === 'no') {
+        const error = new Error(`The hub refused the update: ${answer.why}`);
+        error.code = 'refused';
+        error.why = answer.why;
+        throw error;
+      }
+      return answer;
+    };
+    await ask(`upd ${startMessage(entry)}`);
+    let answer = await ask(`upd upd=sig&sig=${entry.signature}`);
+    let have = Number(answer.have);
+    while (have < image.length) {
+      const pieces = [];
+      for (let i = 0; i < HUB_CHUNKS_AT_ONCE; i++) {
+        const offset = have + i * HUB_CHUNK;
+        if (offset >= image.length) break;
+        const piece = image.subarray(offset, offset + HUB_CHUNK);
+        pieces.push(ask(`chunk ${offset} ${base64url(piece)}`));
+      }
+      for (answer of await Promise.all(pieces)) {
+        if (answer.upd === 'done') {
+          onProgress({ have: image.length, size: image.length });
+          return;
+        }
+      }
+      have = Number(answer.have);
+      onProgress({ have, size: image.length });
+    }
+  }
 
   // Fires "hub-changed", once per real change. A hub that restarted counts
   // as a change even if nothing else did.
@@ -380,15 +526,3 @@ export class SceneMachine {
   }
 }
 
-
-/**
- * The error for a method from a later milestone.
- *
- * @param {string} method
- * @param {number} milestone
- * @returns {Error}
- */
-function notYet (method, milestone) {
-  return new Error(`${method}() is not built yet: it comes with milestone ` +
-    `${milestone} (see ROADMAP.md)`);
-}

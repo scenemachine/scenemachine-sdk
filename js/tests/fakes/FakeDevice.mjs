@@ -30,6 +30,21 @@ export class FakeDevice {
   // Set to true to make it ignore everything, like a device out of range.
   silent = false;
 
+  // Its firmware, for updates: name, board and version, and the publisher
+  // signature it takes (a real device checks ECDSA; this one compares).
+  firmware = { name: 'hello-leds', board: 'esp32c3', version: '1.0.0' };
+  goodSignature = 'S'.repeat(86);
+
+  // An update: the image it expects (a real one checks the SHA-256), what
+  // has come, and chunks to lose on purpose (by number, once each).
+  expectImage = null;
+  received = [];
+  loseChunks = new Set();
+  updated = false;
+  #update = null;      // { size, signed } while one is under way
+  #chunksSince = 0;
+  #chunkCount = 0;
+
   #hub;
   #mac;
   #defaults;
@@ -101,8 +116,12 @@ export class FakeDevice {
    * @param {{to: string, message: string}} sent
    * @param {string} from the sending hub's MAC
    */
-  hear ({ to, message }, from) {
+  hear ({ to, message, chunk }, from) {
     if (this.silent || (to !== '*' && to !== this.#mac)) return;
+    if (chunk) {
+      this.#takeChunk(chunk);
+      return;
+    }
     const said = decodeMessage(message);
     const mine = this.#pairedTo === null || this.#pairedTo === from;
     if (said.seq !== undefined) {
@@ -115,6 +134,8 @@ export class FakeDevice {
       this.#answerWho(from);
     } else if (said.blink !== undefined) {
       this.blinks++;
+    } else if (said.upd !== undefined) {
+      if (mine) this.#takeUpdate(said);
     } else if (said.pair === 1) {
       // Only while in no room, and only with a locked key to unlock.
       if (this.#pairedTo !== null || said.key === undefined) return;
@@ -150,14 +171,74 @@ export class FakeDevice {
     }
   }
 
+  // An update's start or signature, as SceneMachineDevice::takeUpdate().
+  #takeUpdate (said) {
+    if (said.upd === 'sig') {
+      if (!this.#update) return;
+      if (said.sig !== this.goodSignature) {
+        this.#update = null;
+        this.#say('upd=no&why=sig');
+        return;
+      }
+      this.#update.signed = true;
+      this.#say(`upd=ok&have=${this.received.length}`);
+      return;
+    }
+    const { name, board, version } = this.firmware;
+    let why = null;
+    if (String(said.upd) !== name) why = 'name';
+    else if (said.board !== board) why = 'board';
+    else if (String(said.v) < version && said.down !== 1) why = 'older';
+    if (why) {
+      this.#say(`upd=no&why=${why}`);
+      return;
+    }
+    if (this.#update?.size === said.size && this.#update.signed) {
+      this.#say(`upd=ok&have=${this.received.length}`);   // carry on
+      return;
+    }
+    this.#update = { size: said.size, signed: false };
+    this.received = [];
+  }
+
+  // A chunk, as SceneMachineDevice::takeChunk(): only the next in order.
+  #takeChunk ({ offset, base64 }) {
+    if (!this.#update?.signed) return;
+    const number = this.#chunkCount++;
+    if (this.loseChunks.delete(number)) return;
+    if (offset !== this.received.length) {
+      this.#say(`upd=have&have=${this.received.length}`);
+      return;
+    }
+    const text = atob(base64.replace(/-/g, '+').replace(/_/g, '/'));
+    for (const c of text) this.received.push(c.charCodeAt(0));
+    if (this.received.length === this.#update.size) {
+      const same = this.expectImage &&
+        this.expectImage.every((b, i) => b === this.received[i]);
+      this.#update = null;
+      if (!same) {
+        this.#say('upd=no&why=hash');
+        return;
+      }
+      this.updated = true;
+      this.#say('upd=done');
+      return;
+    }
+    if (++this.#chunksSince >= 16) {
+      this.#chunksSince = 0;
+      this.#say(`upd=have&have=${this.received.length}`);
+    }
+  }
+
   // Answers who's there: iam, then its settings.
   #answerWho (asker, auth) {
     let paired = 'none';
     if (this.#pairedTo !== null) {
       paired = this.#pairedTo === asker ? 'here' : 'other';
     }
-    const iam = { iam: this.nickname, board: 'esp32c3', lib: '0.2.0',
-      fw: '1.0.0', paired, type: 'led' };
+    const iam = { iam: this.nickname, board: this.firmware.board,
+      lib: '0.2.0', fw: this.firmware.version, fwname: this.firmware.name,
+      flash: 4, paired, type: 'led' };
     if (this.#room) iam.room = this.#room;
     if (this.#pairedTo === null) iam.pk = PUBLIC_KEY;
     this.#say(encodeMessage(iam), auth);

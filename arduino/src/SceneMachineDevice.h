@@ -66,6 +66,7 @@
 #include "SceneMachineNames.h"
 #include "SceneMachineSign.h"
 #include "SceneMachineRadio.h"
+#include "SceneMachineUpdate.h"
 
 // The library's version, in a device's answer to `who`.
 #define SM_LIBRARY_VERSION "0.2.0"
@@ -143,6 +144,31 @@ class SceneMachineDevice {
    * @returns false if it isn't a word (letters, digits, . _ -)
    */
   bool setFirmware(const char *version);
+
+  /**
+   * The firmware's name and version, like ("kauf-bulb", "0.3.0"). With a
+   * name, the device can be updated over the radio, with images built for
+   * that name and its board, signed by its publisher
+   * (SceneMachineUpdate.h).
+   *
+   * @param name a word, at most SM_MAX_FIRMWARE_NAME characters
+   * @returns false if either isn't a word, or the name is too long
+   */
+  bool setFirmware(const char *name, const char *version);
+
+  /**
+   * The publisher key to trust for updates, in place of ours: the 65 bytes
+   * `arduino/tools/sign_image.py --public` prints for your own key. Kept,
+   * not copied, so pass something that lasts (a const array).
+   */
+  void setPublisherKey(const uint8_t *key) { update_.setPublisherKey(key); }
+
+  /**
+   * How far an update over the radio has got, 0 to 1, or -1 if none is
+   * under way. SceneMachineLeds and SceneMachineLight show it by
+   * themselves: dark blue rising to bright cyan.
+   */
+  float updateProgress() const { return update_.progress(); }
 
   /**
    * Adds a setting the page can change, with the sketch's default, like
@@ -288,6 +314,9 @@ class SceneMachineDevice {
   void readRadio();
   void readSerial();
   void take(const char *text, size_t len, const uint8_t *from);
+  void takeUpdate(const uint8_t *from);
+  void takeChunk(const SceneMachinePacket &packet);
+  void answerUpdate(const char *what, const char *why = nullptr);
   void takeCommand(const char *text, const SceneMachineSigned &parts,
                    const uint8_t *from, bool trusted);
   void takePairing(const char *text, const SceneMachineSigned &parts,
@@ -347,6 +376,12 @@ class SceneMachineDevice {
   uint32_t whoAt_ = 0;            // millis() when it's due
   bool whoViaRadio_ = false;
   uint8_t whoTo_[6];
+
+  SceneMachineUpdate update_;
+  uint8_t updateFrom_[6] = {};    // who's sending the update
+  uint16_t chunksSince_ = 0;      // since the last upd=have
+  uint32_t updateAnsweredAt_ = 0;
+  uint32_t restartAt_ = 0;        // once a new image is ready
 
   SceneMachineRadio radio_;
   bool radioOk_ = false;

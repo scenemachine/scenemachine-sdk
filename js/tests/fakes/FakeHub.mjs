@@ -13,7 +13,8 @@
  *   a test can check exactly what went out;
  * - hub.deviceSays(mac, message) pretends a device sent a message back;
  * - hub.onSend(fn) lets a test answer as a device would (fn sees each send);
- * - hub.failing = true makes the next sends throw, to test error handling.
+ * - hub.failing = true makes the next sends throw, to test error handling;
+ * - espnow.sendChunk() passes firmware chunks to onSend as { to, chunk }.
  */
 
 export class FakeHub {
@@ -23,6 +24,9 @@ export class FakeHub {
   // Set to true to make sends fail.
   failing = false;
 
+  // How many chunks of firmware updates went out (not kept in sent).
+  chunks = 0;
+
   #listeners = new Set();
   #onSend = null;
 
@@ -30,6 +34,12 @@ export class FakeHub {
     this.espnow = {
       broadcast: async message => this.#record('*', message),
       send: async (mac, message) => this.#record(mac, message),
+      sendChunk: async (mac, offset, base64) => {
+        if (this.failing) throw new Error('The fake hub is set to fail');
+        this.chunks++;
+        this.#onSend?.({ to: mac, chunk: { offset, base64 } });
+        return true;
+      },
       on: (event, fn) => {
         if (event === 'message') this.#listeners.add(fn);
       },

@@ -41,6 +41,11 @@
   .warn {
     color: var(--bad, #c33);
   }
+  .row progress {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+  }
   #settings label {
     display: block;
     margin: 0 0 10px;
@@ -104,6 +109,12 @@
       (<code>docs/SECURITY.md</code>). A board in another room can't be
       claimed here until it leaves that room: unpaired there, or switched
       off and on 5 times, quickly.</p>
+    <p><code>sm.checkFirmware({ found })</code> reads the firmware list
+      (ours, on scenemachine.app, unless the page names another; this page
+      takes one as <code>?manifest=</code>) and says who's behind, and
+      <code>sm.updateFirmware(behind)</code> sends each its new firmware
+      over the radio. Every image is signed by its publisher, and a device
+      takes only one signed with the key it trusts.</p>
   </section>
 
   <section class="card">
@@ -130,6 +141,16 @@
     <h2>Find devices</h2>
     <button id="scan" class="primary" disabled>Find devices</button>
     <div id="found"></div>
+  </section>
+
+  <section class="card">
+    <h2>Firmware</h2>
+    <p class="muted">Updates go over the radio, one device at a time, then
+      the hub. A device glows from dark blue to bright cyan as its update
+      comes in, then restarts on it, so update between games.</p>
+    <button id="check" disabled>Check for updates</button>
+    <button id="update-all" class="primary" hidden>Update all</button>
+    <div id="updates"></div>
   </section>
 
   <section class="card" id="settings" hidden>
@@ -184,7 +205,9 @@
 import { SceneMachine } from '../../js/index.mjs';
 
 const $ = id => document.getElementById(id);
-const sm = new SceneMachine();
+// The firmware list: ours, unless the page's address names another.
+const manifest = new URLSearchParams(location.search).get('manifest');
+const sm = new SceneMachine(manifest ? { firmwareManifest: manifest } : {});
 
 // The settings this page knows, with a control each; any other a device
 // has gets a text box.
@@ -214,6 +237,7 @@ sm.on('hub-changed', ({ connected, hub }) => {
   $('connect').hidden = connected || !SceneMachine.support().usb;
   $('room-form').hidden = !connected;
   $('scan').disabled = !connected;
+  $('check').disabled = !connected;
 });
 $('connect').onclick = () => sm.connect().catch(error => {
   if (error.code !== 'cancelled') say(error.message);
@@ -348,6 +372,72 @@ function showFound () {
     }
     $('found').append(row);
   }
+}
+
+
+// Firmware: who's behind the list, and updating them.
+let behind = [];
+let bars = {};
+let updating = false;
+
+$('check').onclick = async () => {
+  $('check').disabled = true;
+  say('Reading the firmware list...');
+  try {
+    behind = await sm.checkFirmware({ found });
+    say(behind.length === 0 ? 'Everything is up to date.'
+      : `${behind.length} can be updated.`);
+  } catch (error) {
+    say(error.message);
+  }
+  $('check').disabled = false;
+  showUpdates();
+};
+
+function showUpdates () {
+  $('updates').replaceChildren();
+  bars = {};
+  for (const item of behind) {
+    const row = makeRow(item.name, `${item.current ?? 'unknown'} → ` +
+      `${item.latest}${item.hub ? ' · the hub, last' : ''}`);
+    const bar = document.createElement('progress');
+    bar.max = 100;
+    bar.value = 0;
+    bar.hidden = true;
+    bars[item.name] = bar;
+    row.append(bar);
+    addButton(row, 'Update', () => runUpdates([item]));
+    $('updates').append(row);
+  }
+  $('update-all').hidden = behind.length < 2;
+}
+
+$('update-all').onclick = () => runUpdates(behind);
+
+async function runUpdates (items) {
+  if (updating) return;
+  updating = true;
+  for (const button of $('updates').querySelectorAll('button')) {
+    button.disabled = true;
+  }
+  $('update-all').disabled = true;
+  say(`Updating ${items.map(i => i.name).join(', ')}...`);
+  const results = await sm.updateFirmware(items, {
+    onProgress: ({ name, percent }) => {
+      const bar = bars[name];
+      if (!bar) return;
+      bar.hidden = false;
+      bar.value = percent;
+    },
+  });
+  const failed = results.filter(r => !r.ok);
+  say(failed.length === 0 ? `Updated: ${results.map(r => r.name).join(', ')}.`
+    : failed.map(r => `${r.name}: ${r.error.message}`).join(' '));
+  updating = false;
+  $('update-all').disabled = false;
+  behind = behind.filter(b => !results.some(r => r.ok && r.name === b.name));
+  showUpdates();
+  showFound();
 }
 
 

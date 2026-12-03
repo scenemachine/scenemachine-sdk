@@ -48,11 +48,12 @@ const float CHANNEL_LIMIT = 0.8;
 const float BLUE_SCALE = 0.6;
 const uint16_t PWM_HZ = 250;
 
-// This firmware's version: in its answer to `who`, and on the setup page.
-const char FIRMWARE[] = "0.2.5";
+// This firmware's version: in its answer to `who`, on the setup page, and
+// checked by updates over the radio (an older one isn't taken).
+const char* FIRMWARE = "0.3.0";
 
 // What the bulb shows in rescue mode: a green throb.
-const char RESCUE_LOOK[] = "effect=throb&color=00ff00&speed=0.5";
+const char* RESCUE_LOOK = "effect=throb&color=00ff00&speed=0.5";
 
 SceneMachineDevice me;         // this bulb, as the room sees it
 SceneMachineLight light;       // its LEDs
@@ -169,7 +170,8 @@ void forgetKaufSettings() {
 
 void setup() {
   me.setType("bulb");
-  me.setFirmware(FIRMWARE);
+  me.setFirmware("kauf-bulb", FIRMWARE);   // updates over the radio take
+                                           // only kauf-bulb images
   light.setPins(RED_PIN, GREEN_PIN, BLUE_PIN, COOL_PIN, WARM_PIN);
   light.setWhites(COOL_KELVIN, WARM_KELVIN);
   light.setChannelLimit(CHANNEL_LIMIT);

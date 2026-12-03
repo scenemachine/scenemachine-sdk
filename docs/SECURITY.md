@@ -31,7 +31,8 @@ Some things no level stops, and the room has to be built for them ([Always](#alw
 | **Taking devices** | a stranger's hub pairs a room's devices to itself | open: any hub can take a device, with only a warning on the page | stopped: only unpaired devices can be paired ([Taking a device](#taking-a-device)) |
 | **Reading the room** | listening to the radio: which lights do what, when a lock opens | open | still open: signing hides nothing (level 3) |
 | **Jamming** | a strong transmitter on the channel | open | still open: [fail safe](#always-whatever-the-level) |
-| **Bad firmware** | an image that takes a device over for good | (no updates yet) | images signed by their publisher (milestone 11, [ARCHITECTURE.md](ARCHITECTURE.md#hub-pairing-and-updates) decision 12) |
+| **Bad firmware** | an image over the radio that takes a device over for good | open | stopped: an image must be signed by the publisher the device trusts ([Firmware](#firmware)) |
+| **Old firmware** | a genuine but older image, with a bug since fixed, sent again | open | stopped: an older version is refused unless the device's own hub asks |
 
 ## Level 1: accidents
 
@@ -103,10 +104,21 @@ The one way in left is to **pretend to be the hub, during the pairing itself**: 
 Once messages are signed, any hub being able to take any device would undo the rest: a stranger's hub could simply take a room's lock. So:
 
 - **Only unpaired devices can be paired.** A device in another room has to leave it first.
-- **A device leaves a room** when its own hub unpairs it (the normal way), when `unpair=1` is typed into its USB port, or by a **power-cycle reset**: switched off and on 5 times, each time on for under 5 seconds. That last one is for a hub that's dead or lost. It needs someone at the device's power, the room's breaker or a strip's supply, but no tools, ladder or laptop, and it can't happen by accident in normal use.
+- **A device leaves a room** when its own hub unpairs it (the normal way), when `unpair=1` is typed into its USB port, or by a **power-cycle reset**: switched off and on 5 times, each time on for under 10 seconds. That last one is for a hub that's dead or lost. It needs someone at the device's power, the room's breaker or a strip's supply, but no tools, ladder or laptop, and it can't happen by accident in normal use.
 - So **"Take all", after a hub swap,** becomes: reset the room's devices at the breaker, then add them all.
 
 This replaced milestone 7's "any hub can take a device, with a warning". A device that another room took this way can't tell this room so in a way it can believe (its answers are signed with the other room's key), so it stays on this room's list, silent, until removed: `sm.removeDevice()` takes it off even when it doesn't answer.
+
+### Firmware
+
+Every other defense here lives in the firmware, so a device that took any image it was sent would undo them all at once. So updates over the radio (milestone 11, [MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#firmware-updates)) are signed:
+
+- **By a publisher, not the room.** The room key only proves a message came from this room's hub, and whoever runs the hub runs the room. A firmware image is a bigger thing: it decides what a device is from then on. So images are signed with a **publisher key**, ECDSA P-256, whose private half only the publisher has. A device holds the public half: ours, by default (`SM_PUBLISHER_KEY`, [SceneMachineUpdate.h](../arduino/src/SceneMachineUpdate.h)), or a maker's, if their sketch names one (`me.setPublisherKey()`).
+- **What's signed** is a statement about the image: its firmware name, board, version, size and SHA-256. The device checks the signature before any of the image comes, and the SHA-256 as it comes; the last piece is checked before it's written, so an image that isn't the one signed is never complete, and the device never switches to it.
+- **Only its own kind:** an image for another firmware name or board is refused, and so is an older version, unless the device's own hub asks for one on purpose. A device in no room takes an update from any hub (so a fresh bulb can be brought up to date before it's added), but never an older one.
+- **Strict, always.** Development builds are signed too (`arduino/tools/sign_image.py`); no unsigned image ever goes on over the radio. A cable is another matter: USB flashing is unaffected, as a device's own USB port is trusted anyway.
+- **Where our private key lives:** on the publisher's own computer, outside every repository, with a backup kept apart. Lost, it can't be replaced over the radio (devices trust only the key they hold), only by flashing a new key on over USB; stolen, it could sign anything, so a new key would go out with the next release, and devices would need that one update by USB. Neither has an easier answer without a second key held in reserve (an open question).
+- **A bad image that is genuine** (a bug) is the remaining risk. On the ESP32 a new image is on probation: if it doesn't run 30 seconds with the radio started, the chip goes back to the old one. The ESP8266 can't keep the old one, so a KAUF bulb's way back is its rescue mode, and a bulb release is tested on the ESP8266 test board, rescue mode included, before it goes out.
 
 ### What it costs
 
@@ -133,6 +145,15 @@ On our boards, with a C3 hub, a C3 and a C6 paired, an original ESP32 left unpai
 - An unpaired board still takes plain messages, from anyone.
 - Switched off and on 5 times quickly, a paired board leaves its room; restarted twice, normally, it stays.
 - `unpair` from its hub: its last answer still signed; renaming the room: reaches it, signed.
+
+Firmware updates (milestone 11), on a C3 hub, a C6 and an ESP8266:
+
+- A signed image taken over the radio: 1 MB on the C6 in 25 to 45 seconds, 292 KB (gzipped) on the ESP8266 in 14. The hub's own, over USB.
+- Refused, with nothing changed: a made-up signature (`sig`), an older version (`older`), another firmware's image (`name`), an image for another chip (`board`), and an image with one byte changed after signing (`hash`, after the whole transfer).
+- An image that crashes a few seconds after it starts: the C6 crashed once, and came back on the image before. A good one passed its 30 seconds and was kept.
+- The ESP8266 reset halfway through: it came back on its old firmware, and the update started over and finished.
+- The attacker board, posing as the hub, sending 4,089 junk chunks during an update: every real chunk was taken, the junk ignored, and the update finished whole.
+- The signature check, on every chip (arduino/tests/CryptoTest): a good signature passes, one with the version or a byte changed fails. 43 ms on a C6, half a second on the ESP8266.
 
 ## Level 3: a determined expert
 
@@ -180,9 +201,11 @@ Not planned: a possible future milestone, written down so it can be picked up as
 - **Whoever runs the hub runs the room.** The hub signs whatever comes down its USB cable, so the laptop running the room's page, and whoever can open it, is trusted completely. Browsers help: a web page can open the hub's port only after a person grants it, site by site. Who may open the room's page at all is the app's business (its logins), not the SDK's.
 - **A bulb's rescue mode is trusted the same way.** A KAUF bulb has no USB port, so five quick power cycles open its own Wi-Fi with an upload page until it's switched off ([SceneMachineKaufBulb](../arduino/examples/SceneMachineKaufBulb/README.md)). Anyone nearby could upload firmware while it's open (it throbs green meanwhile, hard to miss), but opening it takes someone at the bulb's power, who could as well take the bulb.
 - **A device's own USB port is trusted too.** Anything typed into it is obeyed, which is how a device is unpaired by hand. Someone with a cable at the device is already past every defense above.
-- **Firmware updates must be signed** by their publisher and checked before a device switches to the new image (milestone 11), or every other defense can be replaced with one update.
+- **Firmware updates are signed** by their publisher and checked before a device switches to the new image ([Firmware](#firmware)), or every other defense could be replaced with one update.
 
 ## Open questions
+
+- **A reserve publisher key:** devices could hold two public keys, so a lost or stolen one can be retired over the radio, signed by the other.
 
 - **The clock-ahead page** ([Level 1](#level-1-accidents)): cap how far `seq` may jump, or have the hub stamp it?
 - **Bigger packets:** move to ESP-NOW v2 with signing, and with it raise the 195-character limit? It needs every device on a v2-capable core, which ours all are.

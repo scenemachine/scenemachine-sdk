@@ -37,6 +37,7 @@ import {
   toMessage, fromMessage, encodeMessage, decodeMessage,
 } from '../internal/message.mjs';
 import { nextSeq } from '../internal/seq.mjs';
+import { base64url, startMessage } from '../internal/firmware.mjs';
 
 // How often a confirmed message is resent while waiting for an ack.
 export const RESEND_MS = 250;
@@ -50,6 +51,15 @@ export const DISCOVER_MS = 1500;
 // and how often they ask again meanwhile.
 export const SETUP_MS = 3000;
 export const SETUP_RESEND_MS = 500;
+
+// A firmware update (docs/MESSAGE_FORMAT.md, "Firmware updates"): the most
+// image bytes in one chunk (SM_UPDATE_CHUNK), how many chunks go before
+// waiting to hear where the device is, how long to wait, and how long a
+// device may say nothing at all before the update is given up.
+export const CHUNK = 240;
+export const WINDOW = 16;
+export const UPDATE_WAIT_MS = 1000;
+export const UPDATE_SILENT_MS = 10000;
 
 // How many recent event numbers to remember per device, to drop repeats.
 const EVENT_MEMORY = 16;
@@ -65,6 +75,7 @@ export class SceneMachinePlugin {
   #heard = new Map();     // mac -> what it said of itself: { iam, settings }
   #parts = new Map();     // mac -> settings parts, while they arrive
   #setupWaiters = new Set();   // fn(mac, kind), for pair() and the rest
+  #updateWaiters = new Set();  // fn(mac, answer), for update()
 
   /**
    * Sends one state to some of our devices.
@@ -113,6 +124,18 @@ export class SceneMachinePlugin {
         // our key, and needn't: it changes nothing here.
         if (pairedHere && auth !== 'ok') return;
         this.#gotSetup(from, message, room);
+        return;
+      }
+      if (/^upd=/.test(message)) {
+        // An update's answers, from a device here or one in no room.
+        if (pairedHere ? auth !== 'ok' : auth !== 'none') return;
+        let said;
+        try {
+          said = decodeMessage(message);
+        } catch {
+          return;
+        }
+        for (const fn of this.#updateWaiters) fn(from, said);
         return;
       }
       if (!room.known(from)) return;
@@ -248,6 +271,95 @@ export class SceneMachinePlugin {
   }
 
   /**
+   * Puts new firmware on one device, over the radio: the start (what the
+   * image is), the publisher's signature, then the image in chunks, a
+   * window at a time, going on from wherever the device says it got to.
+   * The device checks it all, then restarts on it.
+   *
+   * @param {object} hub
+   * @param {object} device a record, or what discover() found
+   * @param {Uint8Array} image
+   * @param {object} entry the image's manifest entry
+   * @param {object} options
+   * @param {object} options.clock
+   * @param {function({have: number, size: number}): void} [options.onProgress]
+   * @param {boolean} [options.downgrade] an older version, on purpose
+   * @returns {Promise<void>} once the device has it, and is restarting
+   * @throws {Error} code 'refused' (with why: name, board, older, sig,
+   *   size, hash, flash) or 'no-answer'
+   */
+  async update (hub, device, image, entry,
+    { clock, onProgress = () => {}, downgrade = false }) {
+    const mac = device.id;
+    const answers = [];
+    let wake = null;
+    const note = (from, said) => {
+      if (from !== mac) return;
+      answers.push(said);
+      wake?.();
+    };
+    // Waits up to ms for an answer; returns them all, or [] if none came.
+    const heard = async ms => {
+      if (answers.length === 0) {
+        await Promise.race([
+          clock.sleep(ms),
+          new Promise(resolve => { wake = resolve; }),
+        ]);
+        wake = null;
+      }
+      return answers.splice(0);
+    };
+    const refused = said => {
+      const error = new Error(`${device.name ?? mac} refused the update: ` +
+        `${said.why}`);
+      error.code = 'refused';
+      error.why = String(said.why);
+      return error;
+    };
+    const ask = async () => {
+      await hub.espnow.send(mac, startMessage(entry, { downgrade }));
+      await hub.espnow.send(mac, `upd=sig&sig=${entry.signature}`);
+    };
+
+    this.#updateWaiters.add(note);
+    try {
+      let lastHeard = clock.now();
+      await ask();
+      while (true) {
+        let got = null;
+        for (const said of await heard(UPDATE_WAIT_MS)) {
+          if (said.upd === 'no') throw refused(said);
+          if (said.upd === 'done') {
+            onProgress({ have: image.length, size: image.length });
+            return;
+          }
+          if (said.upd === 'ok' || said.upd === 'have') got = said.have;
+        }
+        if (got === null) {
+          if (clock.now() - lastHeard > UPDATE_SILENT_MS) {
+            const error = new Error(`${device.name ?? mac} stopped answering`);
+            error.code = 'no-answer';
+            throw error;
+          }
+          await ask();            // where are you?
+          continue;
+        }
+        lastHeard = clock.now();
+        onProgress({ have: got, size: image.length });
+        const sends = [];
+        const end = Math.min(got + WINDOW * CHUNK, image.length);
+        for (let offset = got; offset < end; offset += CHUNK) {
+          const piece = image.subarray(offset, offset + CHUNK);
+          sends.push(hub.espnow.sendChunk(mac, offset, base64url(piece)));
+        }
+        await Promise.all(sends);
+      }
+    } finally {
+      this.#updateWaiters.delete(note);
+    }
+  }
+
+  /**
    * Sends setup messages (strings, or functions that send something
    * themselves) to one device, in turn, and the last again until
    * the device answers it with its settings, or time runs out. With paired,
@@ -335,7 +447,8 @@ export class SceneMachinePlugin {
   #found (mac) {
     const known = this.#heard.get(mac);
     if (!known?.iam || !known.settings) return null;
-    const { iam, board, lib, fw, paired, room, type, pk } = known.iam;
+    const { iam, board, lib, fw, fwname, flash, paired, room, type, pk } =
+      known.iam;
     const { name, tags, ...settings } = known.settings;
     return {
       id: mac,
@@ -347,6 +460,8 @@ export class SceneMachinePlugin {
       settings,
       board: board ?? null,
       firmware: fw === undefined ? null : String(fw),
+      firmwareName: fwname === undefined ? null : String(fwname),
+      flash: flash === undefined ? null : Number(flash),
       library: lib === undefined ? null : String(lib),
       paired: paired ?? 'none',
       room: room === undefined ? null : String(room),

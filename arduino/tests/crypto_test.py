@@ -10,7 +10,8 @@ each, plug both into this computer, and run (needs `pip install pyserial`):
         --esp8266 /dev/cu.usbserial-1
 
 Each board checks two signatures against the ones Python works out (the
-same as sign_test.py's); then each is given the other's key-exchange public
+same as sign_test.py's), and a firmware publisher's signature, good and
+changed (CryptoTest says how it was made); then each is given the other's key-exchange public
 key, and both must come to the same locking key. It prints each check, and
 exits with 1 if any failed.
 """
@@ -47,7 +48,7 @@ def main():
         time.sleep(0.5)
         port.reset_input_buffer()
         port.write(b'report\n')
-        lines = read_lines(port, 2)
+        lines = read_lines(port, 8)
         boards[name] = (port, lines)
 
     failures = 0
@@ -63,6 +64,14 @@ def main():
         else:
             failures += 1
             print(f'FAIL  {name}: signatures: {signs}')
+        fws = [l for l in lines if l.startswith('fw ')][-3:]
+        checks += 1
+        if len(fws) == 3 and all(l.startswith('fw ok') for l in fws):
+            print(f'PASS  {name}: firmware signatures: a good one passes, '
+                  f'a changed one fails ({fws[0].split("(")[-1][:-1]})')
+        else:
+            failures += 1
+            print(f'FAIL  {name}: firmware signatures: {fws}')
         pk = [l.split(' ', 1)[1] for l in lines if l.startswith('pk ')]
         keys[name] = pk[-1] if pk else None
 

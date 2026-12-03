@@ -1,6 +1,6 @@
 # The Arduino SDK
 
-> **Partly built.** Here now: the radio layer, the hub firmware, the message parser, the device layer: states, filters, `seq`, acks, reports and events ([Building a device](#building-a-device)), LED strips with every effect in [EFFECTS.md](../docs/EFFECTS.md#the-list), on RGB strips ([Building an LED device](#building-an-led-device)), and pairing and settings ([Pairing and settings](#pairing-and-settings)). Still design, as far as we understand it today: RGBW and other LED layouts, and firmware updates. See the [roadmap](../ROADMAP.md).
+> **Partly built.** Here now: the radio layer, the hub firmware, the message parser, the device layer: states, filters, `seq`, acks, reports and events ([Building a device](#building-a-device)), LED strips with every effect in [EFFECTS.md](../docs/EFFECTS.md#the-list), on RGB strips ([Building an LED device](#building-an-led-device)), pairing and settings ([Pairing and settings](#pairing-and-settings)), lights like KAUF bulbs ([Building a light](#building-a-light)), and firmware updates over the radio ([Firmware updates](#firmware-updates)). Still design, as far as we understand it today: RGBW and other LED strip layouts. See the [roadmap](../ROADMAP.md).
 
 The Arduino library for building Scene Machine devices and the hub on ESP32 boards, and the reference for anyone building a device another way. Anything that can read a line of text and do the right thing can be a device ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 4).
 
@@ -63,6 +63,7 @@ arduino/
     SceneMachineLeds.*     a strip: the effects on real pixels, sent by the RMT
     SceneMachineLight.*    a light on PWM pins, like a bulb: the effects as one pixel
     SceneMachineStore.*    values kept in flash, on the ESP32 and the ESP8266
+    SceneMachineUpdate.*   firmware updates: the checks, and the chip's updater
   examples/
     HelloDevice/           the smallest device: its own LED and BOOT button
     HelloLeds/             a strip showing the room's effects: a candle
@@ -70,6 +71,10 @@ arduino/
     Listener/              a test tool: prints everything it hears on the radio
     SceneMachineKaufBulb/  firmware for KAUF smart bulbs (ESP8266), with how to
                            flash them
+  tools/
+    sign_image.py          signs a firmware image, for updates over the radio
+    radio_update.py        updates one device (or the hub) from this computer
+    release.py             builds, signs and publishes our images to the site
   tests/
     build.sh               compiles every sketch for every hub family
     hub_test.py            checks a real hub, with a Listener board beside it
@@ -207,7 +212,7 @@ Each effect is a file in `src/effects/`, listed in `SceneMachineEffects.cpp`, wi
 
 A board needs no button and no rebuild to join a room. Fresh from flashing, it goes by its nickname, three words made from its MAC (`cheerful-coral-ghost`), and obeys any hub. A room setup page ([`examples/04-room-setup/`](../examples/04-room-setup/)) finds it, makes it blink, claims it for the hub's room, and sets its name, tags and settings. The board keeps them all in flash, with the room key the hub hands it by a key exchange, and from then on obeys only messages from that hub signed with that key ([SECURITY.md](../docs/SECURITY.md#level-2-a-savvy-guest)); it signs what it sends, too. The library does all of it inside `newState()`; the messages are in [MESSAGE_FORMAT.md](../docs/MESSAGE_FORMAT.md#setting-devices-up).
 
-**Leaving a room.** Only a board in no room can be paired. A paired board leaves its room when its hub unpairs it, when `unpair=1` is typed in its Serial Monitor, or when it's switched off and on 5 times quickly, each time for under 5 seconds: the way out when its hub is dead or lost, which needs someone at its power but no tools.
+**Leaving a room.** Only a board in no room can be paired. A paired board leaves its room when its hub unpairs it, when `unpair=1` is typed in its Serial Monitor, or when it's switched off and on 5 times quickly, each time on for under 10 seconds: the way out when its hub is dead or lost, which needs someone at its power but no tools.
 
 | Call | What it does |
 |---|---|
@@ -216,9 +221,25 @@ A board needs no button and no rebuild to join a room. Fresh from flashing, it g
 | `me.settingsVersion()` | A number that goes up whenever a setting changes, for code that keeps its own copy of one. |
 | `me.blinking()` | Whether the page asked it to blink, for 3 seconds. `SceneMachineLeds` flashes by itself; another device can light or buzz something while it's true. |
 | `me.paired()`, `me.name()`, `me.nickname()` | Whether it's in a room, the name it goes by now, and its nickname. |
-| `me.setFirmware("0.2.1")` | The sketch's own version, in its answer to `who` (`fw=`) and on the setup page, so it's plain which build a device runs. |
+| `me.setFirmware("hello-leds", "0.3.0")` | The sketch's firmware name and version, in its answer to `who` (`fwname=`, `fw=`) and on the setup page, so it's plain which build a device runs. With a name, it can be updated over the radio ([Firmware updates](#firmware-updates)). `me.setFirmware("0.3.0")`, a version alone, still works, with no updates. |
 
 **The sketch's values are defaults.** What the sketch sets is where a board starts. Once the page sets a value, it's kept in flash and wins, through power cuts and reflashes; a newer sketch's default still reaches any setting the page never changed. Unpairing puts every setting back to the sketch's.
+
+### Firmware updates
+
+A sketch that names its firmware can be updated from the room setup page, over the radio, with no cable ([MESSAGE_FORMAT.md, "Firmware updates"](../docs/MESSAGE_FORMAT.md#firmware-updates)). The library does it all inside `newState()`: it checks the image is for this firmware and board, newer, and signed by the publisher it trusts; writes it beside the running one, a piece at a time; and switches only once all of it has come and its SHA-256 is the one signed. The device restarts on it; on the ESP32, the new image's first 30 seconds are on probation, and one that crashes or hangs is replaced by the one before.
+
+| Call | What it does |
+|---|---|
+| `me.setFirmware("hello-leds", "0.3.0")` | Names the firmware: updates take only images with this name, for this board. Up to 20 characters. |
+| `me.setPublisherKey(MY_KEY)` | Trusts your own publisher key instead of ours: the 65 bytes `arduino/tools/sign_image.py --public` prints, in a `const uint8_t` array. |
+| `me.updateProgress()` | How far an update has got, 0 to 1, or -1 if none is under way. `SceneMachineLeds` and `SceneMachineLight` show it by themselves, dark blue rising to bright cyan (a strip fills as it goes), so nobody switches the device off meanwhile. |
+
+**Publishing your own.** Make a key once (`openssl ecparam -name prime256v1 -genkey -noout -out publisher-key.pem`), keep it out of your repository and backed up, and give your sketch its public half (`sign_image.py --public --key publisher-key.pem`). For each release, build the image, sign it (`python3 arduino/tools/sign_image.py image.bin --name <name> --board <chip> --version <version> --key publisher-key.pem` prints its manifest entry), and put the image and a `manifest.json` listing it on any web server that sends CORS headers. A page using the SDK with `firmwareManifest` set to its address can then update your devices ([JS SDK](../js/README.md#firmware-updates)). ESP8266 images go gzipped (`.bin.gz`): its updater unpacks them, and a 1 MB board needs the room. `arduino/tools/radio_update.py` updates one device from a computer, through a hub, without a page.
+
+**Ours** are published by `arduino/tools/release.py`, to [scenemachine.app/firmware/manifest.json](https://scenemachine.app/firmware/manifest.json): the hub and the KAUF bulb, signed with our key.
+
+**The first update needs a cable.** A board on firmware from before updates (library 0.2) takes one last flash by USB, or rescue mode for a bulb; from then on, the radio.
 
 ### Building a light
 
@@ -285,7 +306,8 @@ python3 arduino/tests/sign_test.py
 
 **On real boards,** with `pip install pyserial`:
 
-- **The two crypto libraries agree.** An ESP32 signs with mbedTLS, an ESP8266 (a KAUF bulb) with BearSSL. Flash [CryptoTest](tests/CryptoTest/CryptoTest.ino) onto one of each, and run `python3 arduino/tests/crypto_test.py --esp32 <port> --esp8266 <port>`: both sign as Python does, and come to the same key in a key exchange.
+- **The two crypto libraries agree.** An ESP32 signs with mbedTLS, an ESP8266 (a KAUF bulb) with BearSSL. Flash [CryptoTest](tests/CryptoTest/CryptoTest.ino) onto one of each, and run `python3 arduino/tests/crypto_test.py --esp32 <port> --esp8266 <port>`: both sign as Python does, pass a firmware publisher's good signature and fail a changed one, and come to the same key in a key exchange.
+- **Updates refuse what they should.** With a hub and a device on firmware with updates, `arduino/tools/radio_update.py` sends it an image; `--bad-sig`, `--tamper`, an older version, or another firmware's or chip's image must each be refused, saying why, with the device still on its old firmware ([SECURITY.md, "Tested"](../docs/SECURITY.md#tested) has the full list we ran).
 - **A room shrugs off an attacker.** With a hub, [EventTest](tests/EventTest/EventTest.ino) on one board, HelloLeds (or the bulb's firmware) on another, and [Spoofer](tests/Spoofer/Spoofer.ino) on an ESP32 playing the attacker, run `python3 arduino/tests/security_test.py --hub <port> --events <port> --plain <port> --spoofer <port>`. It pairs the EventTest board, then forges states, a huge `seq`, an unpair and a pairing from the hub's own MAC, and plays back a recorded event; every one must be refused or flagged. It touches no other device in range, and leaves the board in no room.
 
 Compile every sketch, examples and test tools, for every hub family (needs `arduino-cli` and the esp32 core):

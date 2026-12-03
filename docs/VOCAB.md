@@ -67,7 +67,11 @@ What each word means in these docs. When a word here is used elsewhere, it means
 - **Counter:** a number on every signed message that only goes up (`seq` on states, `ctr` on the rest), so a recording played back is recognized as old.
 - **Window:** where one strip sits in a longer run made of several, each on its own board: its start and the run's whole length, so effects draw across the whole run.
 - **Hub identity:** the name, room id and landing page a hub stores, so it shows up under its room's name and the SDK can tell it's the right hub ([HUB.md](HUB.md#the-hubs-identity)).
-- **Manifest:** the small JSON file listing the latest firmware for each kind of device and board ([Firmware updates](../js/README.md#firmware-updates)).
+- **Manifest:** the small JSON file listing the latest firmware for each firmware name and board ([Firmware updates](../js/README.md#firmware-updates)).
+- **Firmware name:** what a sketch says its firmware is (`me.setFirmware("kauf-bulb", "0.3.0")`): an update takes only images with its own name, for its own board.
+- **Publisher:** whoever builds and signs firmware images, with a private key only they hold. A device trusts one publisher's public key: ours, or a maker's ([SECURITY.md](SECURITY.md#firmware)).
+- **Chunk:** one radio packet of a firmware image, up to 240 bytes, with where it goes ([MESSAGE_FORMAT.md](MESSAGE_FORMAT.md#firmware-updates)).
+- **Probation:** an ESP32's first 30 seconds on a new image. One that crashes or hangs meanwhile is replaced by the image before.
 
 ## Radio and USB
 

@@ -3,7 +3,8 @@
  *
  * The hub takes one request per line and answers each with one JSON line
  * (docs/HUB.md, "The USB protocol"). This class does the talking, and hands
- * plugins the hub's pipes: today just hub.espnow, the radio.
+ * plugins the hub's pipes: today just hub.espnow, the radio (with sendChunk()
+ * for firmware updates).
  *
  * A few words:
  * - Line: one line of text on the USB port. Requests and answers are lines.
@@ -82,6 +83,12 @@ export class Hub {
       },
       send: async (mac, message) => {
         const answer = await this.#request('espnow', `${mac} ${message}`);
+        return answer.ok === true;
+      },
+      // One piece of a firmware update (docs/HUB.md, "chunk"), as base64.
+      sendChunk: async (mac, offset, base64) => {
+        const answer = await this.#request('chunk',
+          `${mac} ${offset} ${base64}`);
         return answer.ok === true;
       },
       on: (event, fn) => {

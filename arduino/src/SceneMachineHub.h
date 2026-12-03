@@ -47,9 +47,10 @@
 #include <Arduino.h>
 #include "SceneMachineRadio.h"
 #include "SceneMachineSign.h"
+#include "SceneMachineUpdate.h"
 
 // The hub firmware's version, in its report.
-#define SM_HUB_FIRMWARE "0.2.0"
+#define SM_HUB_FIRMWARE "0.3.0"
 
 // The USB protocol's version, in its report. It changes only when an
 // older SDK couldn't talk to this hub.
@@ -62,8 +63,9 @@
 #define SM_HUB_REPEATS 5
 #define SM_HUB_REPEAT_MS 8
 
-// The longest request line: an espnow request with a full packet.
-#define SM_HUB_MAX_REQUEST 300
+// The longest request line: a chunk of an update, in base64, with its
+// address and where it goes.
+#define SM_HUB_MAX_REQUEST 400
 
 // How many devices' last counters the hub keeps in memory.
 #define SM_HUB_HEARD 32
@@ -109,6 +111,12 @@ class SceneMachineHub {
   void handlePair(const char *id, const char *rest, size_t len);
   void enqueue(const char *id, bool broadcast, const uint8_t to[6],
                const char *message, size_t len);
+  void queueJob(const char *id, bool broadcast, const uint8_t to[6],
+                const uint8_t *data, size_t len);
+  void handleChunk(const char *id, const char *rest, size_t len);
+  void handleOwnUpdate(const char *id, const char *rest, size_t len);
+  void handleOwnChunk(const char *id, const char *rest, size_t len);
+  void answerUpdate(const char *id, const char *answer);
   bool freshFrom(const uint8_t mac[6], const SceneMachineSigned &parts,
                  bool keep);
   static void flashName(const uint8_t mac[6], char out[14]);
@@ -124,6 +132,8 @@ class SceneMachineHub {
 
   SceneMachineRadio radio_;
   bool radioOk_ = false;
+  SceneMachineUpdate update_;     // the hub's own, over USB
+  uint32_t restartAt_ = 0;
   char room_[33] = "";            // the room it belongs to, or ""
 
   // Signing (docs/SECURITY.md): the room key, the hub's own counter, and

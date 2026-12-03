@@ -29,12 +29,17 @@
 const int LED_PIN = 4;
 const int PIXELS = 3;
 
+// This sketch's name and version. With a name, the setup page can update
+// it over the radio, with images built from this sketch (SceneMachineUpdate.h).
+const char* FIRMWARE = "0.3.0";
+
 SceneMachineDevice me;         // this board, as the room sees it
 SceneMachineLeds leds;         // its strip
 
 
 void setup() {
   me.setType("led");           // what it is: the page reaches every "led"
+  me.setFirmware("hello-leds", FIRMWARE);
   leds.setPin(LED_PIN);
   leds.setPixels(PIXELS);
   leds.setLayout("grb");       // most strips; if red shows as green, "rgb"

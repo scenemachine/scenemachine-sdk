@@ -1,6 +1,6 @@
 # The JavaScript SDK
 
-> **Partly built.** This guide describes the SDK as it will be. Built so far: the message format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`), [simulated LED strips](#simulated-leds) with every effect, and [setting up a room](#walk-through-setting-up-a-room): finding devices, blinking, pairing and settings, and the hub's room. Not yet: WebUSB, the hub's USB name, other plugins and firmware updates; those methods say which milestone brings them. See the [roadmap](../ROADMAP.md).
+> **Partly built.** This guide describes the SDK as it will be. Built so far: the message format, `SceneMachine`'s device list, `set()`, `setConfirmed()`, the refresh, `sleep()`, events and reports, the built-in plugin, connecting to a real hub over WebSerial (`connect()`, reconnecting, `hub-changed`), [simulated LED strips](#simulated-leds) with every effect, and [setting up a room](#walk-through-setting-up-a-room): finding devices, blinking, pairing and settings, and the hub's room, and [firmware updates](#firmware-updates) over the radio. Not yet: WebUSB, the hub's USB name, and other plugins. See the [roadmap](../ROADMAP.md).
 
 The SDK connects a web page to a Scene Machine hub over USB and lets you find, name, update and drive the devices in a room: our own LED strips, candles, props and flashed KAUF bulbs, and other people's (Govee bulbs, and whatever plugins add).
 
@@ -207,7 +207,7 @@ A device that missed a change catches up within a second, and one that heard it 
 ```js
 new SceneMachine({
   plugins,           // extra plugins (Govee, yours); ours is always built in
-  firmwareManifest,  // URL of the firmware manifest; default: the official one
+  firmwareManifest,  // URL of the firmware manifest; default: ours, on scenemachine.app
   refreshMs,         // how often latest states are re-sent; default 1000, 0 for never
   statusMs,          // how often plugins are asked for device status; default 10000
 })
@@ -234,8 +234,8 @@ new SceneMachine({
 | `addDevice(found, { name, tags, ...settings })` | `Promise<object>` | Pairs a found device in no room with this hub (the hub hands it the room key), stores the name, tags and settings given on it, and adds it to the list. Fires `devices-changed`. Rejects with `err.code`: `paired-elsewhere` (it's in another room, and has to leave it first), `no-key` (its firmware is from before signed messages), `no-answer`; or a `TypeError` for a name another device has. |
 | `updateDevice(name, { name, tags, ...settings }, { keep })` | `Promise<object>` | Renames, retags or changes the settings of a device: a strip's `pixels`, `order`, `power`, `reversed`, `window`, or a sketch's own. They show at once. With `keep` (the default) the device also keeps them, and any changed before without it, through power cuts; `{ keep: false }` is for trying a change out. `tags: []` clears the tags. Fires `devices-changed`. |
 | `removeDevice(name)` | `Promise<{ unpaired }>` | Unpairs it, which puts its settings back to its sketch's, and drops it from the list. One that doesn't answer is dropped anyway, with `unpaired` false: if it was only switched off, it's still paired, and joins the list again when it's next heard. Fires `devices-changed`. |
-| `checkFirmware()` | `Promise<object[]>` | Who's behind the manifest: `[{ device, current, latest }]`. |
-| `updateFirmware(devices, { onProgress })` | `Promise<object[]>` | Pushes new firmware, one device at a time; resolves with each result. |
+| `checkFirmware({ found })` | `Promise<object[]>` | Who's behind the manifest: the room's devices, any found ones passed in, and the hub: `[{ name, device, hub, current, latest, entry }]` ([Firmware updates](#firmware-updates)). Only devices whose sketch names its firmware can be checked. Rejects with `err.code = 'manifest'` if the list can't be read. |
+| `updateFirmware(items, { onProgress })` | `Promise<object[]>` | Sends new firmware to what `checkFirmware()` gave, one at a time, the hub last; `onProgress({ name, percent })`. Resolves with `[{ name, ok, error }]`. |
 | `on(event, fn)` / `off(event, fn)` | `void` | Listen and stop listening. |
 | `sleep(ms)` | `Promise<void>` | Waits `ms` milliseconds: for timing steps in an animation. The same clock the SDK uses inside, so tests can run it instantly. |
 
@@ -411,38 +411,41 @@ The keypad's firmware only says "solved". Which door opens, and what the room do
 
 ## Firmware updates
 
-The SDK reads a **manifest**, a small JSON file next to the firmware images. There's an official one; a maker hosts their own and passes its URL as `firmwareManifest`.
+The SDK reads a **manifest**, a small JSON file next to the firmware images. Ours is at `https://scenemachine.app/firmware/manifest.json`, with the hub and the KAUF bulb; a maker hosts their own and passes its URL as `firmwareManifest` ([arduino/README.md, "Firmware updates"](../arduino/README.md#firmware-updates)).
 
 ```json
 {
-  "updated": "2026-12-01",
+  "updated": "2026-11-29",
   "images": [
-    { "kind": "candle", "board": "xiao-c6", "version": "1.5.0",
-      "url": "candle-xiao-c6-1.5.0.bin", "size": 912384,
-      "sha256": "9f2c...", "signature": "MEUCIQ..." },
-    { "kind": "hub", "board": "xiao-s3", "version": "1.5.0",
-      "url": "hub-xiao-s3-1.5.0.bin", "size": 1048576,
-      "sha256": "41ab...", "signature": "MEQCIF..." },
-    { "kind": "kauf-bulb", "board": "esp8266", "version": "2.1.0",
-      "url": "kauf-a15-2.1.0.bin", "size": 378112,
-      "sha256": "c07e...", "signature": "MEYCIQ..." }
+    { "name": "hub", "board": "esp32c3", "version": "0.3.0",
+      "url": "hub-esp32c3-0.3.0.bin", "size": 972592,
+      "sha256": "Q2Vy...", "signature": "M35L..." },
+    { "name": "kauf-bulb", "board": "esp8266", "version": "0.3.0",
+      "url": "kauf-bulb-esp8266-0.3.0.bin.gz", "size": 298675,
+      "sha256": "kn8i...", "signature": "txy_..." }
   ]
 }
 ```
 
-Each device reports its `kind`, `board` and `firmware` version, so finding its image is a lookup. `url` is relative to the manifest. `signature` is the publisher's signature over the image, which the device checks before switching to it ([ARCHITECTURE.md](../docs/ARCHITECTURE.md), decision 12); the SDK only checks `sha256`.
+Each device reports its firmware's name (`firmwareName`, from its sketch's `me.setFirmware(name, version)`), its chip (`board`) and its version (`firmware`), so finding its image is a lookup. `url` is relative to the manifest. `sha256` and `signature` are URL-safe base64; the signature is the publisher's, over the image's name, board, version, size and SHA-256, and only the device checks it, before it takes a byte ([SECURITY.md](../docs/SECURITY.md#firmware)). The SDK checks the download's size and SHA-256, so a bad download fails before a minute of sending.
 
 ```js
-const behind = await sm.checkFirmware();
-// [{ device, current: '1.4.0', latest: '1.5.0' }, ...] -> "New firmware for 6 devices. Install now?"
+const behind = await sm.checkFirmware({ found });   // found: devices not added yet, too
+// [{ name: 'ceiling', current: '0.3.0', latest: '0.3.1', hub: false, ... },
+//  { name: 'hub', current: '0.3.0', latest: '0.3.1', hub: true, ... }]
 
-const results = await sm.updateFirmware(behind.map(b => b.device), {
-  onProgress: ({ device, percent }) => { /* that device's progress bar */ },
+const results = await sm.updateFirmware(behind, {
+  onProgress: ({ name, percent }) => { bars[name].value = percent; },
 });
-// [{ device, ok: true }, { device, ok: false, error }]
+// [{ name: 'ceiling', ok: true }, { name: 'hub', ok: false, error }]
 ```
 
-Each plugin delivers its own way: ESP-NOW chunks with acks for ours, KAUF bulbs included. Plugins without an `update()` (Govee) are never behind.
+- **One at a time,** devices first, then the hub, which restarts and reconnects by itself. About 25 to 45 seconds for a 1 MB ESP32 image, 15 for a bulb's.
+- **Devices show it,** dark blue rising to bright cyan (a strip fills as it goes), and restart on the new firmware at the end, so update between games. Afterwards the SDK asks who's there, so the new versions show.
+- **A refused update** fails with `error.code` `'refused'` and `error.why`: `name` or `board` (not this device's image), `older`, `sig` (not signed by the publisher it trusts), `size` (it won't fit), `hash` (the image isn't the one signed) or `flash`. `'no-answer'` if the device goes quiet, `'manifest'`, `'download'` or `'corrupt'` before it starts.
+- **A device in no room** takes an update from any hub, so a fresh one can be brought up to date before it's added; a paired one only from its own hub.
+
+Each plugin delivers its own way: ESP-NOW chunks for ours, KAUF bulbs included ([MESSAGE_FORMAT.md, "Firmware updates"](../docs/MESSAGE_FORMAT.md#firmware-updates)). Plugins without an `update()` (Govee) are never behind.
 
 ## Writing a plugin
 
@@ -479,7 +482,7 @@ class MyPlugin {
   async pair (hub, found, { room, clock }) {}               // claim it for this hub
   async unpair (hub, device, { clock }) {}                  // let it go, settings reset
   async configure (hub, device, changes, { keep, clear, clock }) {}   // name, tags, settings
-  async update (hub, device, image, onProgress) {}          // image: { bytes, version, signature }
+  async update (hub, device, image, entry, { onProgress, clock }) {}  // image: bytes; entry: its manifest entry
 }
 ```
 

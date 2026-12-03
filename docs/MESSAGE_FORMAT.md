@@ -171,7 +171,7 @@ hub → device:    unpair=1                               (you're in no room now
 ```
 
 - **`who=<n>`** goes to everyone. Every one of our devices in range answers, whichever room it's in, after a random wait of up to a second, so a room full of devices doesn't answer all at once. The hub sends a broadcast 5 times; a device answers each `n` once, and the SDK uses a new one each time it asks.
-- **`iam=<nickname>`** is the answer: the device's nickname, made from its MAC (`cheerful-coral-ghost`, [below](#nicknames)), its chip (`board`), the library's version (`lib`), its `type`, and whose it is: `paired=here` (this hub's), `other` (another hub's, with that hub's `room`), or `none`, with its public key for pairing (`pk`). Then come its settings.
+- **`iam=<nickname>`** is the answer: the device's nickname, made from its MAC (`cheerful-coral-ghost`, [below](#nicknames)), its chip (`board`), the library's version (`lib`), its `type`, its firmware's name and version if its sketch gives them (`fwname`, `fw`), its flash in MB (`flash`), and whose it is: `paired=here` (this hub's), `other` (another hub's, with that hub's `room`), or `none`, with its public key for pairing (`pk`). Then come its settings.
 - **`cfg=<part>&of=<parts>`** carries the device's settings, in as many messages as they need: its `name` and `tags`, and its own, like a strip's `pixels`. A setting with no value (no tags) is left out.
 - **`blink=1`** makes it blink for 3 seconds (`blink=0` stops). Any hub may ask, so a page can show which board is which before claiming one.
 - **`pair=1&key=...&pk=...&room=<room>`** claims a device in no room for the sender's room. The page doesn't send it itself: it asks the hub (`hub pair`, [HUB.md](HUB.md#requests)), which does a key exchange with the device. The device's `iam` offers a public key (`pk`, while it's in no room); the hub answers with its own (`pk`), and the room key locked with the secret the two now share (`key`). The device unlocks it, checks the pair message's own signature with it, and keeps the key, the hub's MAC and the room's name in flash. From then on it takes states only from that hub, signed, and starts its `seq` fresh ([SECURITY.md](SECURITY.md#handing-over-the-key)).
@@ -179,7 +179,7 @@ hub → device:    unpair=1                               (you're in no room now
 - **`unpair=1`** lets it go: no room, and every setting back to the sketch's default.
 - **`cfg=1` with settings** changes them, at once. `keep=1` also writes them to flash, with any changed before without it, so a page can try a length out and then save it. `reset=<keys>` puts settings back to the sketch's defaults, and `clear=tags` empties the tags, since a message can't carry an empty value. The device answers with all its settings as they now are.
 
-**Whom a device obeys.** A device in no room obeys any hub, signed or not: that's what lets a board fresh from flashing work with the examples. Once paired, it obeys only messages signed with its room's key, from its own hub, and newer than the last ([Signed messages](#signed-messages)), for states, settings, unpairing and renaming; any hub can still ask `who` or ask it to blink. Only a device in no room can be paired: it leaves a room when its hub unpairs it, when `unpair=1` is typed on its USB port, or when it's switched off and on 5 times quickly, each time for under 5 seconds ([SECURITY.md](SECURITY.md#taking-a-device)).
+**Whom a device obeys.** A device in no room obeys any hub, signed or not: that's what lets a board fresh from flashing work with the examples. Once paired, it obeys only messages signed with its room's key, from its own hub, and newer than the last ([Signed messages](#signed-messages)), for states, settings, unpairing and renaming; any hub can still ask `who` or ask it to blink. Only a device in no room can be paired: it leaves a room when its hub unpairs it, when `unpair=1` is typed on its USB port, or when it's switched off and on 5 times quickly, each time on for under 10 seconds ([SECURITY.md](SECURITY.md#taking-a-device)).
 
 ### Signed messages
 
@@ -214,7 +214,28 @@ What the sketch sets is each one's default; what the page sets wins, and stays a
 
 Every board has a nickname from the moment it starts, three words made from its MAC: an adjective, a color, material, place or weather (`crystal`, `swamp`, `storm`), and a noun: an animal, a fantasy creature or an adventurer (`otter`, `griffin`, `ninja`), like `cheerful-coral-ghost`. Each word is one byte of the MAC's last three, the part that's different on every chip a maker sells, from a list of 256 ([`docs/test-vectors/names.json`](test-vectors/names.json), which both the Arduino library and the JS SDK are held to). Each list is the 256 most common words of its kind that suit, ranked by how often they're used in English (the `wordfreq` library's scores), with short words favored, so a nickname is easy to read aloud and spell. So nothing is stored, two boards of the same make never share one, and a nickname reads back to its MAC. A device goes by its nickname until the page or its sketch gives it a name.
 
-Firmware chunks get their messages with updates ([roadmap](../ROADMAP.md), milestone 11).
+## Firmware updates
+
+A device whose sketch names its firmware (`me.setFirmware("kauf-bulb", "0.3.0")`) can be updated over the radio, through the hub, from a page (`sm.checkFirmware()` and `sm.updateFirmware()`, [JS SDK](../js/README.md#firmware-updates)). The image comes from a **manifest**, and is signed by its **publisher**, whose public key the device holds: ours unless its sketch names another ([SECURITY.md](SECURITY.md#firmware)). It's sent in **chunks**, a window at a time, and the device switches to it only once all of it has come and checks out ([SceneMachineUpdate.h](../arduino/src/SceneMachineUpdate.h)).
+
+```
+hub → device:  upd=kauf-bulb&v=0.3.1&board=esp8266&size=298675&sha=Mx...   (what the image is)
+hub → device:  upd=sig&sig=M35L...                                         (its publisher's signature)
+device → hub:  upd=ok&have=0                                               (it's genuine: go on)
+hub → device:  [chunk 0] [chunk 240] ... [chunk 3600]                      (16 chunks)
+device → hub:  upd=have&have=3840                                          (where it got to)
+...
+device → hub:  upd=done                                                    (checked; restarting on it)
+```
+
+- **`upd=<name>`, with `v`, `board`, `size` and `sha`,** says what the image is: the firmware's name, its version, the chip it's for, its size in bytes, and its SHA-256 in URL-safe base64. `down=1` asks for an older version on purpose. A device refuses at once an image for another firmware name or board, or an older version (`upd=no&why=name`, `board`, `older`). The same image again is answered with where the device got to, so an update can go on after a hiccup.
+- **`upd=sig&sig=<signature>`** is the publisher's signature over the statement `sm-fw|<name>|<board>|<version>|<size>|<sha>`: ECDSA P-256, 64 bytes in URL-safe base64 (`arduino/tools/sign_image.py` makes it). The device checks it before any of the image arrives, and makes room for it: `upd=ok&have=0`, or `upd=no&why=sig` (or `size`, for an image that won't fit beside the running one).
+- **A chunk** isn't a message: it's a radio packet of `0x01`, where the piece goes (4 bytes, least significant first), then up to 240 bytes of the image. A message never starts with `0x01`, so a device tells them apart by the first byte. The hub sends them as they are (`chunk`, [HUB.md](HUB.md#requests)), unsigned: the whole image is checked instead.
+- **`upd=have&have=<bytes>`** comes every 16 chunks, and at any chunk out of order (a lost one, or one sent again): the page goes on from there. A device takes only the next chunk in order.
+- **`upd=done`** comes once every byte is in, its SHA-256 is the one signed, and the chip has been told to start on it; the device restarts a moment later. The last chunk is checked before it's written, so an image that isn't the one signed is never complete: `upd=no&why=hash`, and nothing changes.
+- **Whom a device takes them from:** a paired device only from its own hub, signed and fresh like any setup message; a device in no room from any hub, so a fresh bulb can be brought up to date before it's added, though only its own hub can ask for an older version.
+- **The new image's first start** is on probation on the ESP32: if it doesn't run 30 seconds with the radio started (it crashes, or hangs), the chip goes back to the image before. The ESP8266 can't keep the old image, so a KAUF bulb's way back from a bad one is its rescue mode.
+- **While it comes in,** the device shows it: a bulb glows from dark blue to bright cyan, and a strip also fills its length.
 
 ## Tested to death
 

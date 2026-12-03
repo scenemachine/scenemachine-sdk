@@ -37,6 +37,7 @@
 #include "SceneMachineNames.h"
 #include "SceneMachineSign.h"
 #include "SceneMachineStore.h"
+#include "SceneMachineUpdate.h"
 #include "SceneMachineDevice.h"
 #include "SceneMachineMath.h"
 #include "SceneMachineEffects.h"

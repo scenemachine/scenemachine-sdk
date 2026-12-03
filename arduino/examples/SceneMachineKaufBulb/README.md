@@ -2,7 +2,7 @@
 
 Firmware that turns a KAUF smart bulb into a Scene Machine device.
 
-> **Working on a KAUF A15.** Flashed from stock firmware by [FLASHING.md](FLASHING.md), it pairs with an ESP32 hub and takes the room's states. Tried first on a plain ESP8266 board: pairing, signing, the power budget, blink and rescue mode ([roadmap](../../../ROADMAP.md), milestone 10).
+> **Working on a KAUF A15.** Flashed from stock firmware by [FLASHING.md](FLASHING.md), it pairs with an ESP32 hub and takes the room's states. Tried first on a plain ESP8266 board: pairing, signing, the power budget, blink and rescue mode ([roadmap](../../../ROADMAP.md), milestone 10). Updated over the radio from 0.3.0 (milestone 11).
 
 KAUF makes RGBWW smart bulbs (A15, A19, BR30) with an ESP8266 inside, sold ready for Home Assistant. Unlike most smart bulbs, they're made to take custom firmware: their stock firmware has a web page that takes a new image over Wi-Fi.
 
@@ -15,7 +15,7 @@ With this firmware, a KAUF bulb stops being a Wi-Fi bulb. It's one of our own de
 
 ## Why our own firmware, and not a Wi-Fi plugin?
 
-KAUF's stock firmware is good, and a page could drive it over the venue's Wi-Fi. But that puts the room's network in the loop: the hub on the Wi-Fi, every bulb on the Wi-Fi, the radio on whatever channel the router picks, and a room that breaks when the venue changes its password. Our devices never need any of that, and with our firmware, neither does the bulb. It also gets everything our devices have: pairing, signing, settings, effects run on the bulb, and, later, firmware updates over the radio (milestone 11).
+KAUF's stock firmware is good, and a page could drive it over the venue's Wi-Fi. But that puts the room's network in the loop: the hub on the Wi-Fi, every bulb on the Wi-Fi, the radio on whatever channel the router picks, and a room that breaks when the venue changes its password. Our devices never need any of that, and with our firmware, neither does the bulb. It also gets everything our devices have: pairing, signing, settings, effects run on the bulb, and firmware updates over the radio.
 
 ## Keeping the bulb safe
 
@@ -30,12 +30,20 @@ Two smaller things, also as KAUF's firmware does them: the radio sends at 17 dBm
 
 **On its first start, the firmware wipes what KAUF's left behind:** KAUF's settings, which include your Wi-Fi network's name and password in plain text, and the chip's own Wi-Fi settings. Our firmware uses neither, and a bulb that's passed on shouldn't carry them.
 
+## Updates
+
+From 0.3.0 on, a bulb is updated like any of our devices: the room setup page's **Check for updates** finds a newer image in our [firmware list](https://scenemachine.app/firmware/kaufbulb/), and **Update** sends it over the radio, about 15 seconds. The bulb glows from dark blue to bright cyan meanwhile, then restarts on it, glowing its low red ([MESSAGE_FORMAT.md, "Firmware updates"](../../../docs/MESSAGE_FORMAT.md#firmware-updates)). It takes only images named `kauf-bulb`, for the ESP8266, signed with our key.
+
+1 MB is room enough: the image goes in gzipped (about 290 KB), beside the running one, and the ESP8266 unpacks it at the restart. The ESP8266 can't keep the old image once it has switched, so a bulb has no rollback: a bulb release is tried on an ESP8266 test board first, rescue mode included, because rescue mode is a bulb's way back from a bad image.
+
+A bulb on 0.2.x (before updates) needs one last rescue-mode upload to get 0.3.0.
+
 ## Rescue mode
 
 The bulb has no USB port, so if anything kept it off the radio (a bug, a firmware mistake), there would be no way back in short of opening it up. So: **switch it on 5 times in a row,** each time **off until it has really gone out (about 5 seconds)** and **on for under 10 seconds.** An off that's too short doesn't count: the bulb's power supply keeps the chip running through it. Each counted switch-on shows a traffic light, fading in: **red** at the second, **orange** at the third, **yellow** at the fourth, held while the count lasts, so you can see each one count. In practice: leave it on until the color shows, off for a beat until it's really dark, and on again. Only switch-ons count, not crashes, so a bug can't reset a bulb.
 
 - Like every Scene Machine device, it forgets its room ([taking a device](../../../docs/SECURITY.md#taking-a-device)).
-- It also opens its own Wi-Fi, `SceneMachine-<its nickname>`, open, and **throbs green**, until it's switched off. (It's the bulb's own network: not KAUF's, and not yours.) Join it from a computer and open `http://192.168.4.1/`: the rescue page says what to do. Choosing the firmware file uploads it; a green "Done" means the bulb is restarting on the new firmware, back on the radio, and its network then closes. The setup page shows the firmware's version, to check it took. A file that isn't firmware for the bulb is refused, in red, and nothing changes.
+- It also opens its own Wi-Fi, `SceneMachine-<its nickname>`, open, and **throbs green**, until it's switched off. (It's the bulb's own network: not KAUF's, and not yours.) Join it from a computer and open `http://192.168.4.1/`: the rescue page says what to do. Choosing the firmware file (from [scenemachine.app/firmware/kaufbulb](https://scenemachine.app/firmware/kaufbulb/)) uploads it; a green "Success!" means the bulb is restarting on the new firmware, back on the radio, and its network then closes. The setup page shows the firmware's version, to check it took. A file that isn't firmware for the bulb is refused, in red, and nothing changes.
 
 Why no time limit? Reading the steps and finding the file takes longer than any sensible limit, and the green throb makes a bulb left in rescue mode hard to miss: switching it off and on once, normally, ends it. Anyone near the bulb could upload while it's open, but only someone at its power can open it.
 
@@ -72,5 +80,4 @@ Then follow [FLASHING.md](FLASHING.md).
 ## Open questions
 
 - **Whether one channel's full is the right budget, or too cautious.** The A15 is rated 5 W at most (on its housing); KAUF's documents don't say how that's shared between the channels.
-- **Room for updates over the radio** (milestone 11): 1 MB has to hold this image and a new one side by side.
 - **Whether the stock firmware's Wi-Fi details survive the flash.** Not relied on: this firmware doesn't use Wi-Fi except in rescue mode.

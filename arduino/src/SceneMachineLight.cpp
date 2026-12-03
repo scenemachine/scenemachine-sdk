@@ -125,6 +125,14 @@ void SceneMachineLight::draw() {
     }
   }
 
+  // An update coming in: dark blue rising to bright cyan as it does, so
+  // nobody switches it off meanwhile.
+  float progress = me_ ? me_->updateProgress() : -1;
+  if (progress >= 0) {
+    show(0, progress, 0.15f + 0.85f * progress, 0, 0);
+    return;
+  }
+
   // A blink flashes the whites (or white mixed from color) at full budget.
   if (me_ && me_->blinking()) {
     float on = (now / 250) % 2 == 0 ? 1 : 0;

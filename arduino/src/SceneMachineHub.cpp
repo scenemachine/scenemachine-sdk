@@ -20,6 +20,7 @@
 #include <esp_random.h>
 #include <esp_timer.h>
 
+#include "SceneMachineMessage.h"
 #include "SceneMachineUsb.h"
 
 // If the radio hasn't said how a packet went after this long, give up.
@@ -69,12 +70,16 @@ void SceneMachineHub::begin(bool externalAntenna) {
   ctrHigh_ = ctrNext_;
   flash.end();
   radioOk_ = radio_.begin(SM_HUB_CHANNEL, true, externalAntenna);
+  update_.setFirmware("hub", SM_HUB_FIRMWARE);
   pluggedAt_ = millis();
   report("");
 }
 
 
 void SceneMachineHub::loop() {
+  sceneMachineProbation(radioOk_);
+  update_.checkIdle();
+  if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) ESP.restart();
   readUsb();
   pump();
   passOnHeard();
@@ -165,6 +170,10 @@ void SceneMachineHub::handleRequest(char *line, size_t len, bool tooLong) {
       setRoom(id, p + 5, end - p - 5);
     } else if (end - p >= 5 && strncmp(p, "pair ", 5) == 0) {
       handlePair(id, p + 5, end - p - 5);
+    } else if (end - p >= 4 && strncmp(p, "upd ", 4) == 0) {
+      handleOwnUpdate(id, p + 4, end - p - 4);
+    } else if (end - p >= 6 && strncmp(p, "chunk ", 6) == 0) {
+      handleOwnChunk(id, p + 6, end - p - 6);
     } else if ((end - p >= 5 && strncmp(p, "name=", 5) == 0) ||
                (end - p >= 4 && strncmp(p, "url=", 4) == 0)) {
       answerError(id, "unsupported");   // needs a USB-OTG hub (HUB.md)
@@ -173,6 +182,8 @@ void SceneMachineHub::handleRequest(char *line, size_t len, bool tooLong) {
     }
   } else if (pipeLen == 6 && strncmp(pipe, "espnow", 6) == 0) {
     handleEspnow(id, p, end - p);
+  } else if (pipeLen == 5 && strncmp(pipe, "chunk", 5) == 0) {
+    handleChunk(id, p, end - p);
   } else {
     answerError(id, "unknown pipe");
   }
@@ -226,14 +237,25 @@ void SceneMachineHub::handleEspnow(const char *id, const char *rest,
 void SceneMachineHub::enqueue(const char *id, bool broadcast,
                               const uint8_t to[6], const char *message,
                               size_t len) {
+  char text[SM_MAX_PACKET + 1];
+  memcpy(text, message, len);
+  bool isState = len >= 4 && strncmp(message, "seq=", 4) == 0;
+  len = sceneMachineSign(key_, text, len, sizeof(text), !isState,
+                         isState ? 0 : nextCtr());
+  queueJob(id, broadcast, to, (const uint8_t *)text, len);
+}
+
+
+/**
+ * Puts a packet in the queue as it is, or answers with an error.
+ */
+void SceneMachineHub::queueJob(const char *id, bool broadcast,
+                               const uint8_t to[6], const uint8_t *data,
+                               size_t len) {
   if (!radioOk_) {
     answerError(id, "no radio");
     return;
   }
-  Job job = {};
-  job.broadcast = broadcast;
-  memcpy(job.to, to, 6);
-
   int free = -1;
   for (int i = 0; i < SM_HUB_QUEUE; i++) {
     if (!jobs_[i].used) {
@@ -245,15 +267,13 @@ void SceneMachineHub::enqueue(const char *id, bool broadcast,
     answerError(id, "queue full");
     return;
   }
-  char text[SM_MAX_PACKET + 1];
-  memcpy(text, message, len);
-  bool isState = len >= 4 && strncmp(message, "seq=", 4) == 0;
-  len = sceneMachineSign(key_, text, len, sizeof(text), !isState,
-                         isState ? 0 : nextCtr());
+  Job job = {};
+  job.broadcast = broadcast;
+  memcpy(job.to, to, 6);
   job.used = true;
   strcpy(job.id, id);
   job.len = len;
-  memcpy(job.data, text, len);
+  memcpy(job.data, data, len);
   job.sendsLeft = job.broadcast ? SM_HUB_REPEATS : 1;
   job.dueAt = micros();
   job.order = nextOrder_++;
@@ -522,6 +542,135 @@ void SceneMachineHub::handlePair(const char *id, const char *rest,
 
 
 /**
+ * `chunk <MAC> <where> <base64>`: one piece of an update for a device, sent
+ * to it as it is, unsigned (the image is checked as a whole by its own
+ * signature, SceneMachineUpdate.h), and answered like a message to one
+ * device. The packet is SM_UPDATE_PACKET, where the piece goes (4 bytes,
+ * least significant first), then the piece.
+ */
+void SceneMachineHub::handleChunk(const char *id, const char *rest,
+                                  size_t len) {
+  const char *p = rest;
+  const char *end = rest + len;
+  const char *word;
+  size_t wordLen;
+  nextWord(p, end, word, wordLen);
+  uint8_t to[6];
+  if (!SceneMachineRadio::parseMac(word, wordLen, to)) {
+    answerError(id, "bad address");
+    return;
+  }
+  nextWord(p, end, word, wordLen);
+  char *after;
+  uint32_t offset = strtoul(word, &after, 10);
+  size_t textLen = end - p;
+  size_t bytes = textLen * 3 / 4;
+  uint8_t packet[SM_MAX_PACKET];
+  if (after != word + wordLen || bytes == 0 || bytes > SM_UPDATE_CHUNK ||
+      !sceneMachineUnbase64(p, textLen, packet + 5, bytes)) {
+    answerError(id, "bad chunk");
+    return;
+  }
+  packet[0] = SM_UPDATE_PACKET;
+  for (int i = 0; i < 4; i++) packet[1 + i] = offset >> (8 * i);
+  queueJob(id, false, to, packet, bytes + 5);
+}
+
+
+/**
+ * `hub upd <message>`: an update of the hub itself, with the messages a
+ * device takes over the radio (`upd=hub&v=...`, then `upd=sig&sig=...`).
+ * Answered with what a device would say, as {"ev":"upd","answer":"..."}.
+ */
+void SceneMachineHub::handleOwnUpdate(const char *id, const char *rest,
+                                      size_t len) {
+  SceneMachineMessage m;
+  if (!m.read(rest, len) || !m["upd"].exists()) {
+    answerError(id, "bad update");
+    return;
+  }
+  const char *why;
+  if (m["upd"].is("sig")) {
+    why = update_.sign(m["sig"].text(), m["sig"].length());
+  } else {
+    uint64_t size;
+    SceneMachineValue v = m["v"], board = m["board"], sha = m["sha"];
+    if (!m["size"].toCounter(size) || size > 0xFFFFFFFFULL || !v.exists() ||
+        !board.exists() || !sha.exists()) {
+      answerError(id, "bad update");
+      return;
+    }
+    why = update_.start(m["upd"].text(), m["upd"].length(), board.text(),
+                        board.length(), v.text(), v.length(), (uint32_t)size,
+                        sha.text(), sha.length(), m["down"].is("1"));
+    if (!why && !update_.active()) {
+      answerUpdate(id, "upd=wait");   // the signature is next
+      return;
+    }
+  }
+  char answer[64];
+  if (why) {
+    snprintf(answer, sizeof(answer), "upd=no&why=%s", why);
+  } else {
+    snprintf(answer, sizeof(answer), "upd=ok&have=%lu",
+             (unsigned long)update_.have());
+  }
+  answerUpdate(id, answer);
+}
+
+
+/**
+ * `hub chunk <where> <base64>`: one piece of the hub's own update.
+ * Answered with how much has come, `upd=have&have=N`; the last with
+ * `upd=done`, and the hub restarts on the new firmware a moment later.
+ */
+void SceneMachineHub::handleOwnChunk(const char *id, const char *rest,
+                                     size_t len) {
+  const char *p = rest;
+  const char *end = rest + len;
+  const char *word;
+  size_t wordLen;
+  nextWord(p, end, word, wordLen);
+  char *after;
+  uint32_t offset = strtoul(word, &after, 10);
+  size_t textLen = end - p;
+  size_t bytes = textLen * 3 / 4;
+  uint8_t data[SM_UPDATE_CHUNK];
+  if (after != word + wordLen || bytes == 0 || bytes > SM_UPDATE_CHUNK ||
+      !sceneMachineUnbase64(p, textLen, data, bytes)) {
+    answerError(id, "bad chunk");
+    return;
+  }
+  char answer[64];
+  int took = update_.take(offset, data, bytes);
+  if (took < 0) {
+    snprintf(answer, sizeof(answer), "upd=no&why=%s", update_.why());
+  } else if (update_.done()) {
+    const char *why = update_.finish();
+    if (why) {
+      snprintf(answer, sizeof(answer), "upd=no&why=%s", why);
+    } else {
+      snprintf(answer, sizeof(answer), "upd=done");
+      restartAt_ = millis() + 500;
+      if (!restartAt_) restartAt_ = 1;
+    }
+  } else {
+    snprintf(answer, sizeof(answer), "upd=have&have=%lu",
+             (unsigned long)update_.have());
+  }
+  answerUpdate(id, answer);
+}
+
+
+// Answers a request about the hub's own update.
+void SceneMachineHub::answerUpdate(const char *id, const char *answer) {
+  int n = snprintf(out, sizeof(out), "{\"ev\":\"upd\"%s%s,\"answer\":\"%s\"}",
+                   id[0] ? ",\"id\":" : "", id, answer);
+  writeLine(out, n);
+}
+
+
+/**
  * On chips with a built-in USB port, notices a computer plugging in and
  * sends the report a moment later. This matters for a hub on its own power
  * supply: it doesn't restart when USB is plugged in, so it never sends its
@@ -561,13 +710,16 @@ void SceneMachineHub::report(const char *id) {
   SceneMachineRadio::formatMac(mac, macText);
   int n = snprintf(out, sizeof(out),
                    "{\"ev\":\"hub\"%s%s,\"kind\":\"hub\",\"protocol\":%d,"
-                   "\"firmware\":\"%s\",\"chip\":\"%s\",\"usb\":\"%s\","
+                   "\"firmware\":\"%s\",\"fwname\":\"hub\","
+                   "\"flash\":%lu,\"chip\":\"%s\",\"usb\":\"%s\","
                    "\"mac\":\"%s\",\"channel\":%d,\"queue\":%d,"
                    "\"room\":\"%s\",\"signed\":true,\"radio\":%s,"
                    "\"dropped\":%lu,"
                    "\"uptime\":%llu}",
                    id[0] ? ",\"id\":" : "", id, SM_HUB_PROTOCOL,
-                   SM_HUB_FIRMWARE, CONFIG_IDF_TARGET, SM_USB, macText,
+                   SM_HUB_FIRMWARE,
+                   (unsigned long)(ESP.getFlashChipSize() / (1024 * 1024)),
+                   CONFIG_IDF_TARGET, SM_USB, macText,
                    radio_.channel(), SM_HUB_QUEUE, room_,
                    radioOk_ ? "true" : "false",
                    (unsigned long)radio_.dropped(),
