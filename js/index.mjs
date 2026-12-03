@@ -6,7 +6,8 @@
  * worked example for anyone writing a plugin of their own; SceneMachine
  * already includes it, so a page never needs to pass it in.
  * SimulatedLedsPlugin draws LED strips on the page instead, for trying
- * effects with no hardware; a page passes it in to use it.
+ * effects with no hardware; a page passes it in to use it. VERSION says
+ * which release of the SDK this is (version.mjs).
  *
  * Why a front door, instead of importing SceneMachine.mjs directly? So a page
  * depends on one address that never moves. The files behind it can be
@@ -20,3 +21,4 @@
 export { SceneMachine } from './SceneMachine.mjs';
 export { SceneMachinePlugin } from './plugins/SceneMachinePlugin.mjs';
 export { SimulatedLedsPlugin } from './plugins/SimulatedLedsPlugin.mjs';
+export { VERSION } from './version.mjs';

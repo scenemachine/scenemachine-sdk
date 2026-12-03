@@ -18,7 +18,8 @@
  */
 
 // Ours, used unless the page names another.
-export const DEFAULT_MANIFEST = 'https://scenemachine.app/firmware/manifest.json';
+export const DEFAULT_MANIFEST =
+  'https://scenemachine.app/firmware/manifest.json';
 
 /**
  * Compares two versions, like "0.2.10" and "0.3", number by number, as the

@@ -11,8 +11,9 @@
  * - A device record describes one device. Some fields describe the device
  *   itself (id, plugin, name, type, tags, nickname, settings, data); others
  *   are live, as the SDK hears from the device (online, rssi, lastSeen,
- *   board, firmware, firmwareName, flash, reported). A page loads the first kind with loadDevices(),
- *   or the SDK learns them from the devices, by asking who's there.
+ *   board, firmware, firmwareName, flash, reported). A page loads the
+ *   first kind with loadDevices(), or the SDK learns them from the
+ *   devices, by asking who's there.
  * - A filter picks devices: { type: 'strip', tags: ['odd'] } means "strips
  *   tagged odd". Every field given must match, and every tag listed. {} picks
  *   every device.

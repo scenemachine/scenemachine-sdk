@@ -62,7 +62,7 @@ test('setup: discover asks who\'s there, and hears every device',
     assert.deepEqual(a.tags, []);
     assert.equal(a.paired, 'none');
     assert.equal(a.firmware, '1.0.0', 'the sketch\'s own version');
-    assert.equal(a.library, '0.2.0');
+    assert.equal(a.library, '0.3.0');
     assert.equal(a.pk.length, 43, 'a device in no room offers its key');
     assert.deepEqual(a.settings,
       { pixels: 3, order: 'grb', power: 0, reversed: 0, window: 0 });

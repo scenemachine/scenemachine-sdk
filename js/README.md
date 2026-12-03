@@ -8,25 +8,29 @@ The SDK connects a web page to a Scene Machine hub over USB and lets you find, n
 - **In scope:** connecting, talking, managing. Connect to a hub, find devices, pair and name them, set their state reliably, update their firmware.
 - **Out of scope:** UI, storage and animation timing. The SDK draws nothing, saves nothing, and has no idea what a "scene" is. Your page decides what the room should look like and when; the SDK makes sure the devices get it.
 
-Plain ES modules, JSDoc types, zero dependencies, no build step. It runs wherever the browser has WebSerial or WebUSB: Chrome and Edge on a laptop, a Chromebook, Chrome on Android. The SDK picks between them itself.
+Plain ES modules, JSDoc types, zero dependencies; the source runs as it is, and a bundle of it is in `dist/` too. It runs wherever the browser has WebSerial or WebUSB: Chrome and Edge on a laptop, a Chromebook, Chrome on Android. The SDK picks between them itself.
 
 Related: [the message format](../docs/MESSAGE_FORMAT.md) (what reaches devices), [the hub](../docs/HUB.md) (its pipes and USB protocol), [architecture](../docs/ARCHITECTURE.md) (the decisions and internals).
 
 ## Getting it
 
-The source is the product: the files in this folder are exactly what the browser loads. Pick whichever suits you.
+The source is the product: the files in this folder are exactly what the browser loads. `dist/` holds the same SDK bundled into one file, made from this folder by `sh js/build.sh`. Pick whichever suits you.
 
 1. **One line, no tools:**
    ```js
-   import { SceneMachine } from 'https://cdn.jsdelivr.net/gh/scottlininger/scenemachine-sdk@v0.1.0/js/index.mjs';
+   import { SceneMachine } from 'https://cdn.jsdelivr.net/gh/scottlininger/scenemachine-sdk@v0.3.0/dist/scenemachine-sdk.min.mjs';
    ```
    jsDelivr serves this repository straight from its version tags. (It needs the repository to be public.)
-2. **Copy the folder.** Put `js/` in your project and import `./js/index.mjs`. There's nothing else to install.
+2. **Copy one file.** Put `dist/scenemachine-sdk.mjs` in your project and import it. There's nothing else to install. (Or copy the whole `js/` folder and import `./js/index.mjs`, to read and step through the source as it is.)
 3. **npm, later:** `npm install scenemachine-sdk`, for projects with a bundler.
+
+`VERSION` says which release you have (`import { VERSION } from ...`): one version for the whole SDK, the Arduino library's too.
+
+**Testing your page with no hardware:** `dist/scenemachine-sdk-fakes.mjs` has the pretend USB, hub, devices and clock the SDK's own tests use (`js/tests/fakes/index.mjs` says how).
 
 **TypeScript:** every release includes `.d.ts` type files, generated from the JSDoc. Plain JavaScript in an editor like VS Code gets the same autocomplete from the JSDoc.
 
-`index.mjs` exports `SceneMachine`, the optional plugins (`GoveeLanPlugin`, `SimulatedLedsPlugin`), and `colors`, a starter set of named colors.
+`index.mjs` exports `SceneMachine`, `SceneMachinePlugin` (built in; exported as the worked example of a plugin), the optional `SimulatedLedsPlugin`, and `VERSION`. `GoveeLanPlugin` (milestone 12) and `colors`, a starter set of named colors, are still to come.
 
 ## How it fits together
 

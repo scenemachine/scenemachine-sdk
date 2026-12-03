@@ -237,7 +237,7 @@ export class FakeDevice {
       paired = this.#pairedTo === asker ? 'here' : 'other';
     }
     const iam = { iam: this.nickname, board: this.firmware.board,
-      lib: '0.2.0', fw: this.firmware.version, fwname: this.firmware.name,
+      lib: '0.3.0', fw: this.firmware.version, fwname: this.firmware.name,
       flash: 4, paired, type: 'led' };
     if (this.#room) iam.room = this.#room;
     if (this.#pairedTo === null) iam.pk = PUBLIC_KEY;

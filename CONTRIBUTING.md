@@ -11,7 +11,7 @@ Thanks for helping. Scene Machine is a Rabbit Hole Recreation Services project, 
 
 ## JavaScript (`js/`)
 
-- **Plain ES modules**, written to run in the browser exactly as committed: no build step, no transpiling.
+- **Plain ES modules**, written to run in the browser exactly as committed: no build step, no transpiling. The bundles in `dist/` are made from them by `sh js/build.sh` (rollup and terser, fetched by npx) and never edited by hand: after changing `js/`, build again before a release commit, and `sh js/build.sh --check` says whether `dist/` is current. The version lives in `arduino/library.properties`; the build copies it into `js/version.mjs`.
 - **Zero runtime dependencies.** Tools for releases (generating `.d.ts` files) are fine; nothing a user has to install.
 - **One class per `.mjs` file**, named after the class (`SceneMachine.mjs`); other modules lowercase (`message.mjs`). Importing a file has no side effects.
 - **Every file starts with a short, friendly introduction** (a web page puts it on the page instead; see [Pages and their look](#pages-and-their-look)): what the file is for, and the few words someone needs to follow it (what a "message" or a "filter" is), for anyone poking around before they've read the docs. A sentence or two per word, and a pointer to the doc with the full story.

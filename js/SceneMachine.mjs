@@ -406,7 +406,8 @@ export class SceneMachine {
       seen.add(device.id);
       if (!device.firmwareName || !device.board) continue;
       const entry = newestImage(manifest, device.firmwareName, device.board);
-      if (!entry || compareVersions(entry.version, device.firmware ?? '0') <= 0) {
+      if (!entry ||
+          compareVersions(entry.version, device.firmware ?? '0') <= 0) {
         continue;
       }
       behind.push({ name: device.name, device, hub: false,
