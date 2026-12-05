@@ -20,8 +20,8 @@ static const char RESCUE_TOP[] PROGMEM = R"html(<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scene Machine &middot; Kauf Bulb Rescue Mode</title>
 <style>
-:root{--bg:#141311;--surface:#1d1c1a;--fg:#ece9e4;--muted:#a09a91;
---line:#34312d;--accent:#f0705a;--accent-fg:#1d1b18;--good:#4ac26b;
+:root{--bg:#151010;--surface:#221a19;--fg:#f3ebe8;--muted:#b39f99;
+--line:#3a2d2a;--accent:#eb7866;--accent-fill:#902413;--good:#4ac26b;
 --bad:#ff8a80;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:560px;padding:24px 16px 32px;
@@ -37,7 +37,7 @@ section{background:var(--surface);border:1px solid var(--line);
 border-radius:10px;padding:16px;margin-bottom:12px}
 section>:first-child{margin-top:0}section>:last-child{margin-bottom:0}
 label{display:inline-block;font-weight:600;padding:8px 18px;
-border-radius:8px;background:var(--accent);color:var(--accent-fg);
+border-radius:8px;background:var(--accent-fill);color:#fff;
 cursor:pointer}
 input{display:none}
 aside,footer{color:var(--muted);font-size:14px}
@@ -45,7 +45,7 @@ aside h2{color:var(--fg);margin-top:36px}
 aside b{color:var(--fg);font-weight:normal}
 a{color:var(--accent)}
 </style></head><body>
-<header><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#f0705a">
+<header><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#eb7866">
 <path fill-rule="evenodd" d="M32 0.6a31.4 31.4 0 1 0 0.01 0zM32 3.2a28.8 28.8 0 1 1 -0.01 0z"/>
 <path d="M23.8 17.6 L45 14 L45 41 L42 41 L42 22.4 L26.9 25.4 L26.9 45 L23.8 45 Z"/>
 <ellipse cx="20.6" cy="44.4" rx="6.6" ry="5.1" transform="rotate(-18 20.6 44.4)"/>

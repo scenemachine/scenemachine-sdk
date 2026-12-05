@@ -24,17 +24,21 @@
  */
 
 :root {
-  --bg: #f7f6f3;
+  --bg: #f8f2f1;
   --surface: #ffffff;
-  --fg: #1d1b18;
-  --muted: #6b665e;
-  --line: #e4e0d8;
-  --accent: #c7311a;   /* the logo's red (assets/img/logo.svg) */
-  --accent-fg: #ffffff;
+  --fg: #1a1a1a;
+  --muted: #6b5f5c;
+  --line: #e3d6d3;
+  --accent: #902413;        /* links and text in the brand red */
+  --accent-fill: #902413;   /* the primary button, in light and dark */
+  --accent-fill-hover: #a83220;
+  --accent-fg: #ffffff;     /* text on --accent-fill */
+  accent-color: var(--accent);   /* checkboxes, sliders, radios */
   --good: #1a7f37;
   --bad: #b3261e;
   --wait: #8a5a00;
   --radius: 10px;
+  --radius-control: .25rem;   /* buttons and inputs, as on scenemachine.org */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
@@ -42,13 +46,12 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #141311;
-    --surface: #1d1c1a;
-    --fg: #ece9e4;
-    --muted: #a09a91;
-    --line: #34312d;
-    --accent: #f0705a;
-    --accent-fg: #1d1b18;
+    --bg: #151010;
+    --surface: #221a19;
+    --fg: #f3ebe8;
+    --muted: #b39f99;
+    --line: #3a2d2a;
+    --accent: #eb7866;
     --good: #4ac26b;
     --bad: #ff8a80;
     --wait: #e3b341;
@@ -57,13 +60,12 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #141311;
-  --surface: #1d1c1a;
-  --fg: #ece9e4;
-  --muted: #a09a91;
-  --line: #34312d;
-  --accent: #f0705a;
-  --accent-fg: #1d1b18;
+  --bg: #151010;
+  --surface: #221a19;
+  --fg: #f3ebe8;
+  --muted: #b39f99;
+  --line: #3a2d2a;
+  --accent: #eb7866;
   --good: #4ac26b;
   --bad: #ff8a80;
   --wait: #e3b341;
@@ -216,7 +218,7 @@ button {
   font: inherit;
   padding: 8px 16px;
   margin: 0 8px 8px 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--fg);
@@ -228,8 +230,8 @@ button:hover {
 }
 
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--accent-fg);
   font-weight: 600;
 }
