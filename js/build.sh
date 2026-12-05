@@ -31,7 +31,7 @@ ROLLUP=rollup@4.24.0
 TERSER=terser@5.36.0
 
 VERSION=$(sed -n 's/^version=//p' arduino/library.properties)
-BANNER="/*! Scene Machine SDK $VERSION | MIT License | https://github.com/scottlininger/scenemachine-sdk */"
+BANNER="/*! Scene Machine SDK $VERSION | MIT License | https://github.com/scenemachine/scenemachine-sdk */"
 
 # version.mjs, with the version from library.properties.
 write_version () {

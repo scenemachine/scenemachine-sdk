@@ -18,7 +18,7 @@ The source is the product: the files in this folder are exactly what the browser
 
 1. **One line, no tools:**
    ```js
-   import { SceneMachine } from 'https://cdn.jsdelivr.net/gh/scottlininger/scenemachine-sdk@v0.3.0/dist/scenemachine-sdk.min.mjs';
+   import { SceneMachine } from 'https://cdn.jsdelivr.net/gh/scenemachine/scenemachine-sdk@v0.3.0/dist/scenemachine-sdk.min.mjs';
    ```
    jsDelivr serves this repository straight from its version tags. (It needs the repository to be public.)
 2. **Copy one file.** Put `dist/scenemachine-sdk.mjs` in your project and import it. There's nothing else to install. (Or copy the whole `js/` folder and import `./js/index.mjs`, to read and step through the source as it is.)

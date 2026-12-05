@@ -26,6 +26,6 @@ python3 -m http.server 8000
 # then open http://localhost:8000/examples/01-connect/
 ```
 
-They will also run live on the project's GitHub Pages site, which serves this repository as it is.
+They will also run live on [scenemachine.org](https://scenemachine.org), each beside its source and a guide.
 
 You'll need Chrome or Edge on a laptop, desktop or Chromebook, and a hub on USB ([flashing one](../arduino/README.md#building-the-hub)). Android joins with WebUSB in milestone 13.

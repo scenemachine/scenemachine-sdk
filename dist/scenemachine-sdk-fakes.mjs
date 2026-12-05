@@ -1,4 +1,4 @@
-/*! Scene Machine SDK 0.3.0 | MIT License | https://github.com/scottlininger/scenemachine-sdk */
+/*! Scene Machine SDK 0.3.0 | MIT License | https://github.com/scenemachine/scenemachine-sdk */
 /**
  * FakeSerial.mjs: a pretend navigator.serial, with pretend boards on it.
  *
