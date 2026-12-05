@@ -2,7 +2,7 @@
 release.py: builds, signs and publishes our firmware images for updates
 over the radio (docs/MESSAGE_FORMAT.md, "Firmware updates").
 
-    python3 arduino/tools/release.py [--site ../scenemachine/scenemachine-app/www/firmware]
+    python3 arduino/tools/release.py [--site ../scenemachine-prod/scenemachine-app/www/firmware]
 
 For each firmware we publish, it reads the version from the source, builds
 the image (arduino/tests/build.sh), gzips the ESP8266 ones (their updater
@@ -32,7 +32,7 @@ import sign_image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIBRARY = os.path.dirname(HERE)
-DEFAULT_SITE = os.path.join(LIBRARY, '..', '..', 'scenemachine',
+DEFAULT_SITE = os.path.join(LIBRARY, '..', '..', 'scenemachine-prod',
                             'scenemachine-app', 'www', 'firmware')
 BUILD = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'scenemachine-build')
 
