@@ -5,7 +5,7 @@
  * A few words:
  * - Manifest: a small JSON file listing the newest image for each
  *   firmware name and board, beside the images themselves. Ours is at
- *   scenemachine.app/firmware/manifest.json; a maker can host their own.
+ *   scenemachine.org/firmware/manifest.json; a maker can host their own.
  * - Image entry: { name, board, version, url, size, sha256, signature },
  *   as arduino/tools/sign_image.py prints it. url is relative to the
  *   manifest. sha256 and signature are URL-safe base64.
@@ -19,7 +19,7 @@
 
 // Ours, used unless the page names another.
 export const DEFAULT_MANIFEST =
-  'https://scenemachine.app/firmware/manifest.json';
+  'https://scenemachine.org/firmware/manifest.json';
 
 /**
  * Compares two versions, like "0.2.10" and "0.3", number by number, as the

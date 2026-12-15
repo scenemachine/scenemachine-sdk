@@ -8,27 +8,27 @@ The SDK connects a web page to a Scene Machine hub over USB and lets you find, n
 - **In scope:** connecting, talking, managing. Connect to a hub, find devices, pair and name them, set their state reliably, update their firmware.
 - **Out of scope:** UI, storage and animation timing. The SDK draws nothing, saves nothing, and has no idea what a "scene" is. Your page decides what the room should look like and when; the SDK makes sure the devices get it.
 
-Plain ES modules, JSDoc types, zero dependencies; the source runs as it is, and a bundle of it is in `dist/` too. It runs wherever the browser has WebSerial or WebUSB: Chrome and Edge on a laptop, a Chromebook, Chrome on Android. The SDK picks between them itself.
+Plain ES modules, JSDoc types, zero dependencies; the source runs as it is, and a bundle of it is in `dist/` too. It runs wherever the browser has WebSerial: Chrome and Edge on a laptop or desktop, and a Chromebook. Safari and Firefox can't reach USB. Phones come with WebUSB (milestone 13), and then the SDK picks between the two itself.
 
 Related: [the message format](../docs/MESSAGE_FORMAT.md) (what reaches devices), [the hub](../docs/HUB.md) (its pipes and USB protocol), [architecture](../docs/ARCHITECTURE.md) (the decisions and internals).
 
 ## Getting it
 
-The source is the product: the files in this folder are exactly what the browser loads. `dist/` holds the same SDK bundled into one file, made from this folder by `sh js/build.sh`. Pick whichever suits you.
+The source is the product: the files in this folder are exactly what the browser loads. `dist/` holds the same SDK bundled into one file, made from this folder by `sh js/build.sh`. Each release is published on scenemachine.org, at a path that never changes. Pick whichever suits you.
 
 1. **One line, no tools:**
    ```js
-   import { SceneMachine } from 'https://cdn.jsdelivr.net/gh/scenemachine/scenemachine-sdk@v0.3.0/dist/scenemachine-sdk.min.mjs';
+   import { SceneMachine } from 'https://scenemachine.org/sdk/v0.4.0/scenemachine-sdk.min.mjs';
    ```
-   jsDelivr serves this repository straight from its version tags. (It needs the repository to be public.)
+   `scenemachine-sdk.mjs` beside it is the same SDK, readable, to step through. A version's files never change, and every version stays, so a page that pins one keeps working. The same files are on jsDelivr too, from the repository's version tags: `https://cdn.jsdelivr.net/gh/scenemachine/scenemachine-sdk@v0.4.0/dist/scenemachine-sdk.min.mjs`.
 2. **Copy one file.** Put `dist/scenemachine-sdk.mjs` in your project and import it. There's nothing else to install. (Or copy the whole `js/` folder and import `./js/index.mjs`, to read and step through the source as it is.)
 3. **npm, later:** `npm install scenemachine-sdk`, for projects with a bundler.
 
-`VERSION` says which release you have (`import { VERSION } from ...`): one version for the whole SDK, the Arduino library's too.
+`VERSION` says which release you have (`import { VERSION } from ...`): one version for the whole SDK, the Arduino library's too. A release is made by `arduino/tools/release.py`, which tags the repository and publishes the JavaScript and our firmware to scenemachine.org together ([arduino/README.md](../arduino/README.md#firmware-updates)).
 
-**Testing your page with no hardware:** `dist/scenemachine-sdk-fakes.mjs` has the pretend USB, hub, devices and clock the SDK's own tests use (`js/tests/fakes/index.mjs` says how).
+**Testing your page with no hardware:** `scenemachine-sdk-fakes.mjs`, beside the SDK, has the pretend USB, hub, devices and clock the SDK's own tests use (`js/tests/fakes/index.mjs` says how).
 
-**TypeScript:** every release includes `.d.ts` type files, generated from the JSDoc. Plain JavaScript in an editor like VS Code gets the same autocomplete from the JSDoc.
+**TypeScript:** no `.d.ts` files yet; they're planned, generated from the JSDoc. Plain JavaScript in an editor like VS Code already gets autocomplete from the JSDoc.
 
 `index.mjs` exports `SceneMachine`, `SceneMachinePlugin` (built in; exported as the worked example of a plugin), the optional `SimulatedLedsPlugin`, and `VERSION`. `GoveeLanPlugin` (milestone 12) and `colors`, a starter set of named colors, are still to come.
 
@@ -73,17 +73,18 @@ There's always a hub. Even other brands' network devices go through it, because 
 ## Quick start
 
 ```js
-import { SceneMachine } from './js/index.mjs';
+import { SceneMachine } from 'https://scenemachine.org/sdk/v0.4.0/scenemachine-sdk.min.mjs';
 const sm = new SceneMachine();   // our own devices work out of the box
 
-sm.loadDevices(JSON.parse(localStorage.getItem('devices') || '[]'));
-sm.on('devices-changed', ({ list }) => localStorage.setItem('devices', JSON.stringify(list)));
 sm.on('hub-changed', ({ connected, problem }) => statusLabel.textContent = connected ? 'Hub ready' : problem);
+sm.on('devices-changed', ({ list }) => console.log(list.length, 'devices'));
 
 connectButton.onclick = () => sm.connect();   // the chooser; only needed the first time
 
-sm.set({ type: 'strip' }, { effect: 'flame', color: '#ff3300', fade: 500 });
+sm.set({ type: 'led' }, { effect: 'flame', color: '#ff3300', fade: 500 });
 ```
+
+Our own devices describe themselves: when the hub connects, the devices paired with it join `sm.devices`, with the names, tags and settings they keep in their own flash. There's nothing for the page to save. (`loadDevices()` is for devices that can't keep anything: simulated strips today, other brands' bulbs later.)
 
 After the first `connect()`, a page that reloads, or a hub that's unplugged and plugged back in, reconnects by itself.
 
@@ -138,13 +139,13 @@ You never tell a device to *do* something. You tell it what it should *be*, as a
 
 A `color` is either `'#rrggbb'` or a white given by its temperature, like `'2700K'` (warm) or `'6500K'` (daylight). `brightness`, from 0 to 1, is separate. You describe the light you want; each device turns it into its own LEDs, whether it has red, green and blue only, an extra white LED, or warm and cool whites ([MESSAGE_FORMAT.md, "Color and white"](../docs/MESSAGE_FORMAT.md#color-and-white)). So the same page works in rooms with different hardware.
 
-`colors` is a small set of named colors, as plain objects you can spread into a call and extend with your own:
+**Still to come:** `colors`, a small set of named colors, as plain objects you can spread into a call and extend with your own. It isn't in `index.mjs` yet; this is how it will look:
 
 ```js
 import { SceneMachine, colors } from './js/index.mjs';
 
 sm.set({ type: 'bulb' }, { ...colors.warmDim });                    // { color: '2700K', brightness: 0.06 }
-sm.set({ type: 'strip' }, { ...colors.blood, effect: 'throb' });
+sm.set({ type: 'led' }, { ...colors.blood, effect: 'throb' });
 
 const myColors = { ...colors, vaultGreen: { color: '#00ff66', brightness: 0.8 } };
 ```
@@ -158,11 +159,11 @@ The first argument of `set()` and `setConfirmed()` says which devices:
 | Filter | Matches |
 |---|---|
 | `{}` | every device in the room (no fields, no narrowing) |
-| `{ type: 'strip' }` | every strip |
+| `{ type: 'led' }` | every strip |
 | `{ tags: ['odd'] }` | every device tagged `odd` |
 | `{ tags: ['over', 'odd'] }` | every device tagged both `over` and `odd` (every listed tag must match) |
 | `{ name: 'over-03' }` | that one device |
-| `{ type: 'strip', tags: ['odd'] }` | strips tagged `odd` (fields combine with AND) |
+| `{ type: 'led', tags: ['odd'] }` | strips tagged `odd` (fields combine with AND) |
 
 A filter is just an object, and each field narrows it; so does each extra tag. For "over *or* under", make two calls, or give those devices a shared tag (`ambient`). Careful with `{}`: since a state replaces, `set({}, { effect: 'solid', color: '#ffffff' })` also reaches the maglock, which, missing `locked`, returns to its default. Aim effects at types or tags.
 
@@ -211,7 +212,7 @@ A device that missed a change catches up within a second, and one that heard it 
 ```js
 new SceneMachine({
   plugins,           // extra plugins (Govee, yours); ours is always built in
-  firmwareManifest,  // URL of the firmware manifest; default: ours, on scenemachine.app
+  firmwareManifest,  // URL of the firmware manifest; default: ours, on scenemachine.org
   refreshMs,         // how often latest states are re-sent; default 1000, 0 for never
   statusMs,          // how often plugins are asked for device status; default 10000
 })
@@ -261,7 +262,7 @@ new SceneMachine({
   id: '02:00:00:00:00:01',      // the chip's MAC, or the plugin's own id
   plugin: 'scenemachine',       // which plugin owns it
   name: 'over-03',              // unique in the room
-  type: 'strip',
+  type: 'led',
   tags: ['over', 'odd'],
   nickname: 'ace-alpine-bear', // made from the MAC; null for other brands
   settings: { pixels: 371, order: 'grb', power: 12000, reversed: 0,
@@ -370,7 +371,7 @@ function showDefault (fade = 1500) {
 
 // A white flash, a slow purple dim, then back to normal.
 async function spookyFlash () {
-  const lights = [{ type: 'strip' }, { type: 'bulb' }];
+  const lights = [{ type: 'led' }, { type: 'bulb' }];
   for (const f of lights) sm.set(f, { effect: 'solid', color: '#ffffff', fade: 200 });
   await sm.sleep(400);
   for (const f of lights) sm.set(f, { effect: 'solid', color: '#200030', fade: 1000 });
@@ -415,7 +416,7 @@ The keypad's firmware only says "solved". Which door opens, and what the room do
 
 ## Firmware updates
 
-The SDK reads a **manifest**, a small JSON file next to the firmware images. Ours is at `https://scenemachine.app/firmware/manifest.json`, with the hub and the KAUF bulb; a maker hosts their own and passes its URL as `firmwareManifest` ([arduino/README.md, "Firmware updates"](../arduino/README.md#firmware-updates)).
+The SDK reads a **manifest**, a small JSON file next to the firmware images. Ours is at `https://scenemachine.org/firmware/manifest.json`, with the hub, our LED firmware and the KAUF bulb; a maker hosts their own and passes its URL as `firmwareManifest` ([arduino/README.md, "Firmware updates"](../arduino/README.md#firmware-updates)).
 
 ```json
 {

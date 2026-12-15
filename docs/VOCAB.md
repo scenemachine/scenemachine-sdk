@@ -31,7 +31,7 @@ What each word means in these docs. When a word here is used elsewhere, it means
 - **Frame:** every pixel's color at one moment. A device draws up to 30 a second.
 - **Default:** what a device shows for any key a state doesn't name. A device's defaults are its own.
 - **Filter:** which devices a call reaches: `{}` for every device, or narrowed by `name`, `type` and `tags`, combined with AND ([Filters](../js/README.md#filters)).
-- **Name, type, tags:** how a device is addressed. A **name** is unique in the room (`over-03`); a **type** says what it is (`strip`, `bulb`, `lock`); **tags** group devices (`over`, `odd`).
+- **Name, type, tags:** how a device is addressed. A **name** is unique in the room (`over-03`); a **type** says what it is (`led` for a strip of LEDs, `bulb`, `lock`); **tags** group devices (`over`, `odd`).
 - **Confirmed:** sent with a request for a "got it" from each device (`setConfirmed()`), and awaited.
 - **Refresh:** the SDK re-sending each device's latest state about once a second, so a device that missed one catches up.
 - **`seq` (sequence number):** the number `SceneMachine` gives every state it sends, always higher than the last. A device applies only a `seq` newer than the last it applied, so repeats and refreshes are harmless.

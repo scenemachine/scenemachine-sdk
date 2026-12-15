@@ -48,7 +48,7 @@ Thanks for helping. Scene Machine is a Rabbit Hole Recreation Services project, 
 - An ordinary Arduino library: `library.properties`, `src/`, `examples/`. The `arduino/` folder is the library itself.
 - Small enough for an AVR Nano where it touches the message parser: no heap allocation while parsing.
 - Every sketch includes the library instead of copying its code.
-- Examples stay minimal; product firmware for a real prop lives in its own project. The Hub example is the exception: it is the real hub firmware.
+- Examples stay minimal; product firmware for a real prop lives in its own project. Hub and Leds are the exceptions: they are the real firmware we publish (`arduino/tools/release.py`), so they're kept readable, but not cut down.
 - **The same style as the JavaScript:** a friendly introduction at the top of every file, a "why" where the structure isn't obvious, `/** ... */` above functions and classes, `//` for one-line comments, two blank lines before each top-level function, and at most 80 characters a line. To check: `awk 'length > 80 { print FILENAME ":" FNR }' arduino/src/* arduino/examples/*/*.ino arduino/tests/*.* arduino/tests/*/*.ino`.
 - **Names read aloud.** A newcomer should know what a line does without looking anything up:
   - every call is a verb that says what happens (`setName`, `newState`, `report`, `sendEvent`), except `begin()`, which every Arduino newcomer knows from `Serial.begin()`;

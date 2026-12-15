@@ -14,7 +14,7 @@
  *   board, firmware, firmwareName, flash, reported). A page loads the
  *   first kind with loadDevices(), or the SDK learns them from the
  *   devices, by asking who's there.
- * - A filter picks devices: { type: 'strip', tags: ['odd'] } means "strips
+ * - A filter picks devices: { type: 'led', tags: ['odd'] } means "LED strips
  *   tagged odd". Every field given must match, and every tag listed. {} picks
  *   every device.
  * - The latest state of a device is the last { seq, filter, values } sent to

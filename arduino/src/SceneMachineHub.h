@@ -50,7 +50,7 @@
 #include "SceneMachineUpdate.h"
 
 // The hub firmware's version, in its report.
-#define SM_HUB_FIRMWARE "0.3.0"
+#define SM_HUB_FIRMWARE "0.4.0"
 
 // The USB protocol's version, in its report. It changes only when an
 // older SDK couldn't talk to this hub.

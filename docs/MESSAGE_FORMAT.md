@@ -48,7 +48,7 @@ PHP's `parse_str` and Python's `parse_qs` read them the same way. Precisely:
 | JS | The message |
 |---|---|
 | `set({ tags: ['odd'] }, { effect: 'flame', color: '#FF3300', fade: 200 })` | `seq=1042&toTags=odd&color=ff3300&effect=flame&fade=200` |
-| `set({ type: 'strip', tags: ['over', 'odd'] }, { effect: 'throb', speed: 0.6 })` | `seq=1043&toType=strip&toTags=odd,over&effect=throb&speed=0.6` |
+| `set({ type: 'led', tags: ['over', 'odd'] }, { effect: 'throb', speed: 0.6 })` | `seq=1043&toType=led&toTags=odd,over&effect=throb&speed=0.6` |
 | `set({}, { effect: 'off' })` | `seq=1044&effect=off` |
 | `setConfirmed({ name: 'vault-lock' }, { locked: false })` | `seq=1045&toName=vault-lock&ack=1&locked=0` |
 | `set({ name: 'fog' }, { on: true, level: 0.33333 })` | `seq=1046&toName=fog&level=0.333&on=1` |
@@ -110,7 +110,7 @@ Some effects take points along a strip, such as where each band of [`stripes`](E
 
 ```js
 // two bands, each half of whatever strip gets it: 60 LEDs or 300
-sm.set({ type: 'strip' }, {
+sm.set({ type: 'led' }, {
   effect: 'stripes',
   colors: ['#ffff00', '#ff0080'],
   starts: ['0%', '50%'],

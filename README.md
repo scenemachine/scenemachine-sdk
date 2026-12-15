@@ -6,7 +6,7 @@ Scene Machine is an open platform for running special effects: in an escape room
 
 This project is by [Rabbit Hole Recreation Services](https://rabbithole.rs). For many years, our scrappy team of mad scientists has built award winning escape rooms and the USA's first dedicated Jubensha studio. Our games are narrative and immersive, and part of how we do that is with sounds, lights, and music. This repo shares some of the tricks we've learned.
 
-> **Early days.** The designs are written in the open, and the code is following them: a web page, a hub and a first device already talk. Much here still describes how it will work; see the [roadmap](ROADMAP.md) for what's built so far.
+> **Early days.** The designs are written in the open, and the code is following them: a web page, a hub, LED strips and KAUF bulbs already work together, with pairing, signed messages and updates over the radio. Some docs still describe what's planned, and say so at the top; see the [roadmap](ROADMAP.md) for what's built so far.
 
 ## Why this exists
 
@@ -32,7 +32,7 @@ You need three things:
    your devices: LED strips, candles, bulbs, fog, locks, sound
 ```
 
-1. **Open your browser.** Using a laptop, Chromebook, or Android phone, go to https://scenemachine.app (or build your own site using this SDK.)
+1. **Open your browser.** Chrome or Edge on a laptop, desktop or Chromebook (phones later), and go to https://scenemachine.app, or build your own site using this SDK.
 2. **Plug in your USB hub.** You can buy one from us, or build your own from the open Arduino designs. Any ESP32 board should work, needing just a few dollars in parts.
 3. **Pair your devices.** Connect to our own open-source LED strips, candles and props, or use devices you may already own from other brands like Govee and Sonos. KAUF smart bulbs take our firmware and become our own devices. 
 
@@ -44,8 +44,9 @@ The aim is to work with as many devices and platforms as we can. Each is a small
 
 | Devices | Status |
 |---|---|
-| Scene Machine devices (LED strips, candles, props, built from this repository) | The first one works ([HelloDevice](arduino/README.md#building-a-device)); candles next |
-| KAUF smart bulbs, flashed with our firmware | In progress ([SceneMachineKaufBulb](arduino/examples/SceneMachineKaufBulb/README.md)) |
+| Scene Machine LED strips and candles, on an ESP32-C3 or S3 | Works ([Leds](arduino/examples/Leds/Leds.ino), flashed from the browser) |
+| Your own props, built with the Arduino library | Works ([Building a device](arduino/README.md#building-a-device)) |
+| KAUF smart bulbs, flashed with our firmware | Works ([SceneMachineKaufBulb](arduino/examples/SceneMachineKaufBulb/README.md)) |
 | Govee lights (over your home network, no cloud) | Planned |
 | Philips Hue | Planned |
 | Sonos speakers | Planned |

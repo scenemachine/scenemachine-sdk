@@ -68,13 +68,15 @@ arduino/
     HelloDevice/           the smallest device: its own LED and BOOT button
     HelloLeds/             a strip showing the room's effects: a candle
     Hub/                   the hub firmware (docs/HUB.md)
+    Leds/                  our firmware for LED strips, the one we publish
     Listener/              a test tool: prints everything it hears on the radio
     SceneMachineKaufBulb/  firmware for KAUF smart bulbs (ESP8266), with how to
                            flash them
   tools/
     sign_image.py          signs a firmware image, for updates over the radio
     radio_update.py        updates one device (or the hub) from this computer
-    release.py             builds, signs and publishes our images to the site
+    release.py             publishes a release to scenemachine.org: the JS,
+                           and our firmware, signed
   tests/
     build.sh               compiles every sketch for every hub family
     hub_test.py            checks a real hub, with a Listener board beside it
@@ -237,7 +239,7 @@ A sketch that names its firmware can be updated from the room setup page, over t
 
 **Publishing your own.** Make a key once (`openssl ecparam -name prime256v1 -genkey -noout -out publisher-key.pem`), keep it out of your repository and backed up, and give your sketch its public half (`sign_image.py --public --key publisher-key.pem`). For each release, build the image, sign it (`python3 arduino/tools/sign_image.py image.bin --name <name> --board <chip> --version <version> --key publisher-key.pem` prints its manifest entry), and put the image and a `manifest.json` listing it on any web server that sends CORS headers. A page using the SDK with `firmwareManifest` set to its address can then update your devices ([JS SDK](../js/README.md#firmware-updates)). ESP8266 images go gzipped (`.bin.gz`): its updater unpacks them, and a 1 MB board needs the room. `arduino/tools/radio_update.py` updates one device from a computer, through a hub, without a page.
 
-**Ours** are published by `arduino/tools/release.py`, to [scenemachine.app/firmware/manifest.json](https://scenemachine.app/firmware/manifest.json): the hub and the KAUF bulb, signed with our key.
+**Ours** are published by `arduino/tools/release.py`, to [scenemachine.org/firmware/manifest.json](https://scenemachine.org/firmware/manifest.json): the hub, Leds and the KAUF bulb, signed with our key, beside the parts a bare ESP32 needs for its first flash, so a page can flash one over USB with [ESP Web Tools](https://esphome.github.io/esp-web-tools/) (`firmware/install/hub.json` and `leds.json`). Each release also puts the JavaScript at `scenemachine.org/sdk/v<version>/`.
 
 **The first update needs a cable.** A board on firmware from before updates (library 0.2) takes one last flash by USB, or rescue mode for a bulb; from then on, the radio.
 

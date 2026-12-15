@@ -1,4 +1,4 @@
-/*! Scene Machine SDK 0.3.0 | MIT License | https://github.com/scenemachine/scenemachine-sdk */
+/*! Scene Machine SDK 0.4.0 | MIT License | https://github.com/scenemachine/scenemachine-sdk */
 /**
  * Hub.mjs: talking to the hub, the board on USB, in its own protocol.
  *
@@ -417,7 +417,7 @@ class Emitter {
  *   board, firmware, firmwareName, flash, reported). A page loads the
  *   first kind with loadDevices(), or the SDK learns them from the
  *   devices, by asking who's there.
- * - A filter picks devices: { type: 'strip', tags: ['odd'] } means "strips
+ * - A filter picks devices: { type: 'led', tags: ['odd'] } means "LED strips
  *   tagged odd". Every field given must match, and every tag listed. {} picks
  *   every device.
  * - The latest state of a device is the last { seq, filter, values } sent to
@@ -2205,7 +2205,7 @@ const realClock = Object.freeze({
  * A few words:
  * - Manifest: a small JSON file listing the newest image for each
  *   firmware name and board, beside the images themselves. Ours is at
- *   scenemachine.app/firmware/manifest.json; a maker can host their own.
+ *   scenemachine.org/firmware/manifest.json; a maker can host their own.
  * - Image entry: { name, board, version, url, size, sha256, signature },
  *   as arduino/tools/sign_image.py prints it. url is relative to the
  *   manifest. sha256 and signature are URL-safe base64.
@@ -2219,7 +2219,7 @@ const realClock = Object.freeze({
 
 // Ours, used unless the page names another.
 const DEFAULT_MANIFEST =
-  'https://scenemachine.app/firmware/manifest.json';
+  'https://scenemachine.org/firmware/manifest.json';
 
 /**
  * Compares two versions, like "0.2.10" and "0.3", number by number, as the
@@ -2974,7 +2974,7 @@ function settingsMessages (changes, { keep, reset, clear }) {
  * @example
  * const sm = new SceneMachine();
  * sm.loadDevices(savedList);
- * sm.set({ type: 'strip' }, { effect: 'flame', color: '#ff3300' });
+ * sm.set({ type: 'led' }, { effect: 'flame', color: '#ff3300' });
  */
 
 
@@ -3004,7 +3004,7 @@ class SceneMachine {
    * @param {number} [options.statusMs] how often to ask devices for status
    *   (from a later milestone)
    * @param {string} [options.firmwareManifest] the firmware list's URL;
-   *   default ours, on scenemachine.app
+   *   default ours, on scenemachine.org
    */
   constructor ({ plugins = [], refreshMs = 1000,
     firmwareManifest = DEFAULT_MANIFEST, fetch = globalThis.fetch } = {}) {
@@ -3116,9 +3116,9 @@ class SceneMachine {
    * Waits ms milliseconds, for timing the steps of an animation.
    *
    * @example
-   * sm.set({ type: 'strip' }, { effect: 'solid', color: '#ffffff' });
+   * sm.set({ type: 'led' }, { effect: 'solid', color: '#ffffff' });
    * await sm.sleep(400);
-   * sm.set({ type: 'strip' },
+   * sm.set({ type: 'led' },
    *   { effect: 'solid', color: '#200030', fade: 1000 });
    *
    * @param {number} ms
@@ -4820,6 +4820,6 @@ function toScreen (level) {
  * down twice, and `sh js/build.sh --check` fails if the two disagree.
  */
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 
 export { SceneMachine, SceneMachinePlugin, SimulatedLedsPlugin, VERSION };

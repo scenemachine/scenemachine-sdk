@@ -15,7 +15,7 @@
  * @example
  * const sm = new SceneMachine();
  * sm.loadDevices(savedList);
- * sm.set({ type: 'strip' }, { effect: 'flame', color: '#ff3300' });
+ * sm.set({ type: 'led' }, { effect: 'flame', color: '#ff3300' });
  */
 
 import { Hub } from './internal/Hub.mjs';
@@ -54,7 +54,7 @@ export class SceneMachine {
    * @param {number} [options.statusMs] how often to ask devices for status
    *   (from a later milestone)
    * @param {string} [options.firmwareManifest] the firmware list's URL;
-   *   default ours, on scenemachine.app
+   *   default ours, on scenemachine.org
    */
   constructor ({ plugins = [], refreshMs = 1000,
     firmwareManifest = DEFAULT_MANIFEST, fetch = globalThis.fetch } = {}) {
@@ -166,9 +166,9 @@ export class SceneMachine {
    * Waits ms milliseconds, for timing the steps of an animation.
    *
    * @example
-   * sm.set({ type: 'strip' }, { effect: 'solid', color: '#ffffff' });
+   * sm.set({ type: 'led' }, { effect: 'solid', color: '#ffffff' });
    * await sm.sleep(400);
-   * sm.set({ type: 'strip' },
+   * sm.set({ type: 'led' },
    *   { effect: 'solid', color: '#200030', fade: 1000 });
    *
    * @param {number} ms
