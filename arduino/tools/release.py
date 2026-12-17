@@ -294,6 +294,9 @@ def main():
             install = {'name': release['title'],
                        'version': version_of(release['sketch']),
                        'new_install_prompt_erase': True,
+                       # Our firmware doesn't speak Improv (Wi-Fi setup
+                       # over serial), so don't wait for it after flashing.
+                       'new_install_improv_wait_time': 0,
                        'builds': builds}
             with open(os.path.join(firmware, 'install',
                                    release['name'] + '.json'), 'w') as f:
