@@ -12,4 +12,4 @@
  * down twice, and `sh js/build.sh --check` fails if the two disagree.
  */
 
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';

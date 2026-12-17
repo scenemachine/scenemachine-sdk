@@ -18,9 +18,9 @@ The source is the product: the files in this folder are exactly what the browser
 
 1. **One line, no tools:**
    ```js
-   import { SceneMachine } from 'https://scenemachine.org/sdk/v0.4.1/scenemachine-sdk.min.mjs';
+   import { SceneMachine } from 'https://scenemachine.org/sdk/v0.5.0/scenemachine-sdk.min.mjs';
    ```
-   `scenemachine-sdk.mjs` beside it is the same SDK, readable, to step through. A version's files never change, and every version stays, so a page that pins one keeps working. The same files are on jsDelivr too, from the repository's version tags: `https://cdn.jsdelivr.net/gh/scenemachine/scenemachine-sdk@v0.4.0/dist/scenemachine-sdk.min.mjs`.
+   `scenemachine-sdk.mjs` beside it is the same SDK, readable, to step through. A version's files never change, and every version stays, so a page that pins one keeps working. The same files are on jsDelivr too, from the repository's version tags: `https://cdn.jsdelivr.net/gh/scenemachine/scenemachine-sdk@v0.5.0/dist/scenemachine-sdk.min.mjs`.
 2. **Copy one file.** Put `dist/scenemachine-sdk.mjs` in your project and import it. There's nothing else to install. (Or copy the whole `js/` folder and import `./js/index.mjs`, to read and step through the source as it is.)
 3. **npm, later:** `npm install scenemachine-sdk`, for projects with a bundler.
 
@@ -73,7 +73,7 @@ There's always a hub. Even other brands' network devices go through it, because 
 ## Quick start
 
 ```js
-import { SceneMachine } from 'https://scenemachine.org/sdk/v0.4.1/scenemachine-sdk.min.mjs';
+import { SceneMachine } from 'https://scenemachine.org/sdk/v0.5.0/scenemachine-sdk.min.mjs';
 const sm = new SceneMachine();   // our own devices work out of the box
 
 sm.on('hub-changed', ({ connected, problem }) => statusLabel.textContent = connected ? 'Hub ready' : problem);
