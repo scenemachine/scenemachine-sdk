@@ -23,6 +23,16 @@
 #include "SceneMachineMessage.h"
 #include "SceneMachineUsb.h"
 
+#ifdef SM_USB_OWN
+#include <USB.h>
+// The USB port, started by the hub itself so it can be named first
+// (SceneMachineUsb.h). On every other kind of USB, Serial is the port.
+static USBCDC usbPort;
+#define SM_HUB_USB usbPort
+#else
+#define SM_HUB_USB Serial
+#endif
+
 // If the radio hasn't said how a packet went after this long, give up.
 #define SM_SEND_TIMEOUT_MS 100
 
@@ -47,21 +57,15 @@ static char out[SM_MAX_PACKET * 6 + 100];
 
 
 void SceneMachineHub::begin(bool externalAntenna) {
-  // Room for a full queue of requests arriving at once. The usual 256
-  // bytes would overflow, and the bytes that don't fit are simply lost.
-  Serial.setRxBufferSize(SM_HUB_QUEUE * SM_HUB_MAX_REQUEST * 2);
-  Serial.begin(115200);
-#if ARDUINO_USB_CDC_ON_BOOT
-  // Don't stall when nobody is reading. A little patience still, so a
-  // busy computer doesn't lose an answer.
-  Serial.setTxTimeoutMs(20);
-#endif
   memset(jobs_, 0, sizeof(jobs_));
-  // The room key: made on the first start, kept from then on. And the
-  // counter, set aside ahead (nextCtr()).
+  // Its identity, the room key (made on the first start, kept from then
+  // on), and the counter, set aside ahead (nextCtr()). The identity comes
+  // first: USB can't start until the name is known.
   Preferences flash;
   flash.begin(SM_HUB_FLASH, false);
   flash.getString("room", room_, sizeof(room_));
+  flash.getString("name", name_, sizeof(name_));
+  flash.getString("url", url_, sizeof(url_));
   if (flash.getBytes("key", key_, SM_KEY_SIZE) != SM_KEY_SIZE) {
     esp_fill_random(key_, SM_KEY_SIZE);
     flash.putBytes("key", key_, SM_KEY_SIZE);
@@ -69,10 +73,41 @@ void SceneMachineHub::begin(bool externalAntenna) {
   ctrNext_ = flash.getULong64("ctrhi", 0);
   ctrHigh_ = ctrNext_;
   flash.end();
+  startUsb();
   radioOk_ = radio_.begin(SM_HUB_CHANNEL, true, externalAntenna);
   update_.setFirmware("hub", SM_HUB_FIRMWARE);
   pluggedAt_ = millis();
   report("");
+}
+
+
+/**
+ * Starts the USB port. A hub that starts its own (SM_USB_OWN) names it
+ * first: its name from flash, or ours, and its landing page if it has one.
+ * On other boards the port's name is the chip's own, fixed in silicon.
+ */
+void SceneMachineHub::startUsb() {
+  // Room for a full queue of requests arriving at once. The usual 256
+  // bytes would overflow, and the bytes that don't fit are simply lost.
+  SM_HUB_USB.setRxBufferSize(SM_HUB_QUEUE * SM_HUB_MAX_REQUEST * 2);
+#ifdef SM_USB_OWN
+  USB.productName(name_[0] ? name_ : SM_HUB_DEFAULT_NAME);
+  USB.manufacturerName("Scene Machine");
+  if (url_[0]) {
+    USB.webUSB(true);
+    USB.webUSBURL(url_);
+  }
+  usbPort.begin(115200);
+  usbPort.setTxTimeoutMs(20);
+  USB.begin();
+#else
+  Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT
+  // Don't stall when nobody is reading. A little patience still, so a
+  // busy computer doesn't lose an answer.
+  Serial.setTxTimeoutMs(20);
+#endif
+#endif
 }
 
 
@@ -93,8 +128,8 @@ void SceneMachineHub::loop() {
  * cleanly, and then answered with an error.
  */
 void SceneMachineHub::readUsb() {
-  while (Serial.available() > 0) {
-    char c = Serial.read();
+  while (SM_HUB_USB.available() > 0) {
+    char c = SM_HUB_USB.read();
     if (c == '\r') continue;
     if (c == '\n') {
       request_[requestLen_] = 0;
@@ -174,9 +209,20 @@ void SceneMachineHub::handleRequest(char *line, size_t len, bool tooLong) {
       handleOwnUpdate(id, p + 4, end - p - 4);
     } else if (end - p >= 6 && strncmp(p, "chunk ", 6) == 0) {
       handleOwnChunk(id, p + 6, end - p - 6);
-    } else if ((end - p >= 5 && strncmp(p, "name=", 5) == 0) ||
-               (end - p >= 4 && strncmp(p, "url=", 4) == 0)) {
-      answerError(id, "unsupported");   // needs a USB-OTG hub (HUB.md)
+    } else if (end - p >= 5 && strncmp(p, "name=", 5) == 0) {
+      setIdentity(id, "name", name_, sizeof(name_), p + 5, end - p - 5);
+    } else if (end - p >= 4 && strncmp(p, "url=", 4) == 0) {
+      setIdentity(id, "url", url_, sizeof(url_), p + 4, end - p - 4);
+    } else if (end - p == 11 && strncmp(p, "restart-usb", 11) == 0) {
+#ifdef SM_USB_OWN
+      // The core can't restart TinyUSB with new names, so the whole hub
+      // restarts, once the answer is out. Devices keep their looks.
+      report(id);
+      restartAt_ = millis() + 300;
+      if (!restartAt_) restartAt_ = 1;
+#else
+      answerError(id, "unsupported");   // the name is fixed in silicon
+#endif
     } else {
       answerError(id, "unknown command");
     }
@@ -713,14 +759,15 @@ void SceneMachineHub::report(const char *id) {
                    "\"firmware\":\"%s\",\"fwname\":\"hub\","
                    "\"flash\":%lu,\"chip\":\"%s\",\"usb\":\"%s\","
                    "\"mac\":\"%s\",\"channel\":%d,\"queue\":%d,"
-                   "\"room\":\"%s\",\"signed\":true,\"radio\":%s,"
+                   "\"room\":\"%s\",\"name\":\"%s\",\"url\":\"%s\","
+                   "\"signed\":true,\"radio\":%s,"
                    "\"dropped\":%lu,"
                    "\"uptime\":%llu}",
                    id[0] ? ",\"id\":" : "", id, SM_HUB_PROTOCOL,
                    SM_HUB_FIRMWARE,
                    (unsigned long)(ESP.getFlashChipSize() / (1024 * 1024)),
                    CONFIG_IDF_TARGET, SM_USB, macText,
-                   radio_.channel(), SM_HUB_QUEUE, room_,
+                   radio_.channel(), SM_HUB_QUEUE, room_, name_, url_,
                    radioOk_ ? "true" : "false",
                    (unsigned long)radio_.dropped(),
                    (unsigned long long)(esp_timer_get_time() / 1000));
@@ -756,6 +803,42 @@ void SceneMachineHub::setRoom(const char *id, const char *room, size_t len) {
 
 
 /**
+ * `hub name=<name>` and `hub url=<url>`: the hub's USB name and landing
+ * page, kept in flash and answered with the report. They take effect at
+ * the next `hub restart-usb`; an empty one goes back to none. Printable
+ * ASCII only, without " or \, so the report can carry them as they are
+ * and every computer shows them the same. Only a hub that starts its own
+ * USB can use them (SM_USB_OWN); others answer "unsupported".
+ */
+void SceneMachineHub::setIdentity(const char *id, const char *key,
+                                  char *into, size_t size, const char *text,
+                                  size_t len) {
+#ifdef SM_USB_OWN
+  if (len >= size) {
+    answerError(id, "too long");
+    return;
+  }
+  for (size_t i = 0; i < len; i++) {
+    char c = text[i];
+    if (c < 0x20 || c > 0x7E || c == '"' || c == '\\') {
+      answerError(id, strcmp(key, "name") == 0 ? "bad name" : "bad url");
+      return;
+    }
+  }
+  memcpy(into, text, len);
+  into[len] = 0;
+  Preferences flash;
+  flash.begin(SM_HUB_FLASH, false);
+  flash.putString(key, into);
+  flash.end();
+  report(id);
+#else
+  answerError(id, "unsupported");   // the name is fixed in silicon
+#endif
+}
+
+
+/**
  * Answers a request that couldn't be carried out. It still counts as the
  * request's one answer.
  */
@@ -769,7 +852,7 @@ void SceneMachineHub::answerError(const char *id, const char *error) {
 // Writes one whole line, with its newline, in a single call.
 void SceneMachineHub::writeLine(const char *text, size_t len) {
   out[len] = '\n';
-  Serial.write((const uint8_t *)text, len + 1);
+  SM_HUB_USB.write((const uint8_t *)text, len + 1);
 }
 
 #endif

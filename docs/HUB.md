@@ -1,6 +1,6 @@
 # The hub
 
-> **Partly built.** The firmware and its radio pipe are in [arduino/examples/Hub/](../arduino/examples/Hub/). The other pipes, the hub's identity and the USB link are still design. See the [roadmap](../ROADMAP.md).
+> **Partly built.** The firmware and its radio pipe are in [arduino/examples/Hub/](../arduino/examples/Hub/). The hub's identity is built (its USB name and landing page on S2 and S3 hubs); the other pipes and WebUSB's own link are still design. See the [roadmap](../ROADMAP.md).
 
 The hub is a small ESP32 board on the browser's USB. It's how a web page reaches everything in the room: our devices by ESP-NOW radio, wired devices by serial, and other brands' devices on the local network. It stays thin: the page decides what to send, and the hub just carries it ([ARCHITECTURE.md](ARCHITECTURE.md), decisions 6 and 7).
 
@@ -18,6 +18,7 @@ Every ESP32 has the radio a hub needs. What differs is how it connects to USB, a
 
 - **The hub says what it can do.** Its report includes `usb` (`otg`, `jtag` or `bridge`), so the SDK knows which features to offer instead of guessing from the board's name. `setHubIdentity()` still stores `room` on every hub; only the name and landing page need OTG.
 - **Every hub runs the same firmware**, built per chip family. Features the chip lacks are left out of that build, not switched off at run time.
+- **An S2 or S3 hub starts its own USB.** Its firmware is built with USB Mode "USB-OTG (TinyUSB)" and USB CDC On Boot off, so the hub sets its name before USB starts; the published S3 image is built that way. Built with the chip's fixed USB-serial port instead ("Hardware CDC and JTAG"), an S3 hub works but keeps the chip's own name, like a C3.
 - **Range and reliability depend on the board and antenna more than the chip** ([What we measured](ARCHITECTURE.md#what-we-measured)): a C3 SuperMini works as a hub, with less margin.
 
 ### Tested on every release
@@ -60,17 +61,20 @@ The browser and the hub exchange lines over USB. Requests go down as plain text,
 
 ← {"ev":"hub","id":1,"kind":"hub","protocol":2,"firmware":"0.3.0","fwname":"hub",
     "flash":4,"chip":"esp32s3","usb":"jtag","mac":"02:00:00:00:00:0A","channel":1,
-    "queue":8,"room":"","signed":true,"radio":true,"dropped":0,"uptime":81234}
+    "queue":8,"room":"","name":"","url":"","signed":true,"radio":true,"dropped":0,
+    "uptime":81234}
 ← {"ev":"sent","id":3,"ok":true}
 ← {"ev":"sent","id":2}
 ← {"ev":"espnow","from":"02:00:00:00:00:01","rssi":-71,"auth":"ok","message":"ack=1043&name=vault-lock"}
 
+→ hub id=6 name=Scene Machine - Choshu North
+← {"ev":"hub","id":6,...,"name":"Scene Machine - Choshu North",...}
+→ hub id=9 restart-usb
+← {"ev":"hub","id":9,...}            (and it drops off USB, and comes back)
+
 later:
 → udp id=4 192.168.1.40:4003 {"msg":{"cmd":"turn","data":{"value":1}}}
 → http id=5 GET http://192.168.1.50/sm/status
-→ hub id=6 name=Scene Machine - Choshu North
-→ hub id=8 url=https://scenemachine.app/r/choshu-north
-→ hub id=9 restart-usb
 ← {"ev":"http","id":5,"status":200,"body":"{...}"}
 ```
 
@@ -81,7 +85,7 @@ later:
 - **`hub pair <MAC> <public key> [<room>]`** pairs a device in no room: the hub does the key exchange, using the public key from the device's `iam`, and sends the device the room key, locked. The room is the hub's own unless given. Answered like a message to one device, `{"ev":"sent","id":5,"ok":true}`, once the radio has delivered it; the device's `iam` follows. It takes the hub about a quarter of a second.
 - **`chunk <MAC> <where> <base64>`** sends one piece of a firmware update to a device: up to 240 bytes of the image, in URL-safe base64, and where in the image it goes ([MESSAGE_FORMAT.md, "Firmware updates"](MESSAGE_FORMAT.md#firmware-updates)). The hub sends it as a raw packet (`0x01`, the place in 4 bytes, then the bytes), unsigned, since the image is checked whole by its own signature; answered like a message to one device. The update's own messages (`upd=...`) go by `espnow`, signed as usual.
 - **`hub upd <message>` and `hub chunk <where> <base64>`** update the hub itself, over USB, with the same messages and pieces a device takes over the radio. Each is answered with what a device would say, `{"ev":"upd","id":7,"answer":"upd=have&have=3840"}`: `upd=wait` after the start (the signature is next), `upd=ok&have=0` once the signature checks out, `upd=have&have=N` after each piece, `upd=done` after the last, or `upd=no&why=...`. After `done` the hub restarts on the new firmware, and its first 30 seconds are on probation, as a device's are.
-- **`hub` requests are for the hub itself.** Today: `status`, `room=<room>`, and `upd` and `chunk` (above); which saves the hub's room in its flash and answers with the report. Later, `name` and `url`, saved too and taking effect at the next `restart-usb` ([The hub's identity](#the-hubs-identity)); until then they're answered with `unsupported`. Unlike messages, a name and URL may hold spaces and any Unicode (sent as UTF-8), because they never go over the radio. A room does go over the radio, to devices being paired, so it follows the rule for names: letters, digits, `.`, `_` and `-`, at most 32.
+- **`hub` requests are for the hub itself:** `status`; `room=<room>`, `name=<name>` and `url=<url>`, each saved in its flash and answered with the report; `restart-usb`; and `upd` and `chunk` (above). A name and URL take effect at the next `restart-usb`, which answers with the report and then restarts the hub ([The hub's identity](#the-hubs-identity)). Only a hub that starts its own USB takes them; others answer `name=`, `url=` and `restart-usb` with `unsupported`. A name and URL never go over the radio, so they may hold spaces and punctuation: any printable ASCII but `"` and `\`, so every computer shows them the same, up to 60 and 200 characters. A room does go over the radio, to devices being paired, so it follows the rule for names: letters, digits, `.`, `_` and `-`, at most 32.
 - **Lines end with a newline.** A carriage return is ignored, and so is a blank line.
 
 ### One answer for every request
@@ -92,7 +96,7 @@ Every request gets exactly one answer, carrying its id, once it's done:
 |---|---|
 | a broadcast | `{"ev":"sent","id":2}` after its 5th copy. No `ok`: nothing acks a broadcast. |
 | a unicast | `{"ev":"sent","id":3,"ok":true}` once the device's radio acked it, or `"ok":false` if it never did (the radio retries by itself first). |
-| `hub status`, `hub room=` | the report (below), with the id |
+| `hub status`, `hub room=`, `hub name=`, `hub url=`, `hub restart-usb` | the report (below), with the id |
 | `chunk` | as a unicast |
 | `hub upd`, `hub chunk` | `{"ev":"upd","id":7,"answer":"..."}` |
 | anything that can't be done | `{"ev":"error","id":4,"error":"bad address"}` |
@@ -111,7 +115,8 @@ The errors are:
 - `bad key`: `hub pair` with a public key that isn't one
 - `bad chunk`: a `chunk` whose place or base64 isn't right, or more than 240 bytes
 - `bad update`: a `hub upd` that isn't an update's message
-- `unsupported`: `name` and `url`, until the hub's USB-OTG firmware
+- `bad name`, `bad url`: a character they can't have
+- `unsupported`: `name`, `url` and `restart-usb`, on a hub whose USB name is fixed
 - `bad id`, answered without an id, since the id is what was wrong
 
 **Why one answer each?** So the SDK always knows how busy the hub is. The hub holds `queue` requests at a time (8 today, and it says so in its report). The SDK counts its unanswered requests and waits while that count is full, so the hub's queue never overflows and nothing is lost on the way. An earlier design had the hub announce `ready` and `queue full`, but by the time the SDK heard "full" it could already have sent more. `queue full` survives only as an error, for a request that broke the rule.
@@ -166,12 +171,14 @@ The hub describes itself in one `hub` event:
 | `channel` | `1` | its radio channel, fixed at 1 until the hub joins a venue's Wi-Fi, which decides it ([roadmap](../ROADMAP.md), milestone 12) |
 | `queue` | `8` | how many requests it holds at a time: the SDK's limit for unanswered requests |
 | `room` | `choshu-north` | the room it belongs to, set by the page (`hub room=`), or `""` |
+| `name` | `Scene Machine - Choshu North` | its USB name, set by the page (`hub name=`), or `""` for the default, "Scene Machine hub"; always `""` on a hub whose name is fixed |
+| `url` | `https://scenemachine.app/` | its WebUSB landing page (`hub url=`), or `""` for none |
 | `signed` | `true` | it signs what it sends and checks what it hears ([Signing](#signing)) |
 | `radio` | `true` | whether the radio started |
 | `dropped` | `0` | packets heard but dropped because the ring was full |
 | `uptime` | `81234` | milliseconds since the hub started; if it goes down, the hub restarted |
 
-Later, `name` and `url` join them ([The hub's identity](#the-hubs-identity)).
+A new `name` or `url` shows in the report at once, and on USB after the next `restart-usb`.
 
 **When it's sent:** when the hub starts; in answer to `hub status`; and, on chips with a built-in USB port (S3, C3, C6), when it sees a computer plug in.
 
@@ -276,7 +283,7 @@ Only S2 and S3 chips have a USB-OTG controller. Other hubs keep their fixed USB 
 
 ## The hub's identity
 
-Because the name comes from flash, setup can **name the hub after its room**. The hub stores three things. **Built so far: `room`**, on every hub; the name and landing page need the hub's firmware to run its USB-OTG port, which isn't built yet, so the SDK reports them as unsupported.
+Because the name comes from flash, setup can **name the hub after its room**. The hub stores three things: `room` on every hub, and the name and landing page on a hub that starts its own USB (an S2 or S3; [Hub boards](#hub-boards)).
 
 | | Example | Used for |
 |---|---|---|
@@ -293,16 +300,17 @@ What that gives a room:
 
 How it's set, from the page (`sm.setHubIdentity()`):
 
-1. The SDK sends `hub name=...`, `hub room=...` and `hub url=...`. The hub saves them.
-2. The SDK sends `hub restart-usb`. The hub restarts its USB with the new descriptors, so it drops off and comes back (the room's devices don't notice: the radio keeps running).
-3. The SDK reconnects by itself and checks the hub's report. Chrome's permission follows the hub's serial number, not its name, so nothing has to be granted again.
+1. The SDK sends `hub room=...`, then `hub name=...` and `hub url=...` if they differ from the hub's report. The hub saves them.
+2. If the name or URL changed, the SDK sends `hub restart-usb`. The hub answers, then restarts: the Arduino core can't restart TinyUSB with new names, so the whole hub does, in about a second. It drops off USB and comes back under its new name. The room's devices keep the looks they were showing.
+3. The SDK reconnects by itself, and `setHubIdentity()` resolves once it has. Chrome's permission follows the hub's vendor id, product id and serial number (its MAC), not its name, so nothing has to be granted again.
 
 The page passes the whole name; the SDK adds no prefix of its own, so other projects can name their hubs as they like.
 
 **Limits:**
 
 - **The name and landing page need an S2 or S3 hub.** Other hubs store `room` but report `name` and `url` as unsupported, and `setHubIdentity()` resolves saying so (`hub.usb` is not `otg`), so the page can explain why the chooser still shows the chip's own name. The room check works on every hub, because the SDK reads it from the hub's report, not from USB.
-- **Length:** USB allows up to 126 characters in a name; the SDK refuses names over 60 and URLs over 200, to leave room for the operating system's own additions.
+- **Length and characters:** USB allows up to 126 characters in a name; the SDK refuses names over 60 and URLs over 200, to leave room for the operating system's own additions, and anything but printable ASCII without `"` and `\`. A page naming a hub after a room with accents in its name drops them first.
+- **Flashing a hub that starts its own USB.** A bare board takes its first flash from the browser as any other does. After that, the hub's own updates go over USB through the hub (`sm.updateFirmware()`), and need nothing more. Flashing it from the browser again needs its BOOT button held while it's plugged in: while the firmware runs, the chip's flashing port isn't on USB. A hub that was flashed with the fixed USB-serial port before comes back as a new USB device after its first OTG firmware, so the browser asks for it once more.
 - **Windows caches device names**, so it may show the old name until the hub is removed in Device Manager. macOS reads the new name at once. (Not yet tested on Windows.)
 - All three stay in flash through a power cut and a reflash, as a device's pairing does.
 

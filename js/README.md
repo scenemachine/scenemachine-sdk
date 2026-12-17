@@ -18,7 +18,7 @@ The source is the product: the files in this folder are exactly what the browser
 
 1. **One line, no tools:**
    ```js
-   import { SceneMachine } from 'https://scenemachine.org/sdk/v0.4.0/scenemachine-sdk.min.mjs';
+   import { SceneMachine } from 'https://scenemachine.org/sdk/v0.4.1/scenemachine-sdk.min.mjs';
    ```
    `scenemachine-sdk.mjs` beside it is the same SDK, readable, to step through. A version's files never change, and every version stays, so a page that pins one keeps working. The same files are on jsDelivr too, from the repository's version tags: `https://cdn.jsdelivr.net/gh/scenemachine/scenemachine-sdk@v0.4.0/dist/scenemachine-sdk.min.mjs`.
 2. **Copy one file.** Put `dist/scenemachine-sdk.mjs` in your project and import it. There's nothing else to install. (Or copy the whole `js/` folder and import `./js/index.mjs`, to read and step through the source as it is.)
@@ -73,7 +73,7 @@ There's always a hub. Even other brands' network devices go through it, because 
 ## Quick start
 
 ```js
-import { SceneMachine } from 'https://scenemachine.org/sdk/v0.4.0/scenemachine-sdk.min.mjs';
+import { SceneMachine } from 'https://scenemachine.org/sdk/v0.4.1/scenemachine-sdk.min.mjs';
 const sm = new SceneMachine();   // our own devices work out of the box
 
 sm.on('hub-changed', ({ connected, problem }) => statusLabel.textContent = connected ? 'Hub ready' : problem);
@@ -228,7 +228,7 @@ new SceneMachine({
 | `connected` | `boolean` | Whether a hub is connected and answering. |
 | `hub` | `object \| null` | The hub's own report ([HUB.md, "The report"](../docs/HUB.md#the-report)): `{ kind, protocol, firmware, chip, usb, mac, channel, queue, room, ... }`, plus `via`, the USB API in use. `usb` is how the board connects (`otg`, `jtag` or `bridge`), which decides what it can do ([HUB.md](../docs/HUB.md#hub-boards)). `null` while no hub is connected. |
 | `problem` | `string \| null` | Why there's no hub, as a code ([Connecting](#connecting)); `null` while one is connected. |
-| `setHubIdentity({ name, room, url })` | `Promise<{ hub, unsupported, missed }>` | Names the hub after its room. The room (letters, digits, `.`, `_`, `-`, up to 32) is kept on every hub, and given to each device paired through it; a new name is sent to the devices already paired here, and any that didn't answer come back in `missed`. The USB name and plug-in landing page need the hub's USB-OTG firmware, not built yet, so for now they come back in `unsupported`. Rejects with `err.code = 'too-long'` for a room over 32, a name over 60 or a URL over 200 characters. |
+| `setHubIdentity({ name, room, url })` | `Promise<{ hub, unsupported, missed }>` | Names the hub after its room. The room (letters, digits, `.`, `_`, `-`, up to 32) is kept on every hub, and given to each device paired through it; a new name is sent to the devices already paired here, and any that didn't answer come back in `missed`. The USB name and plug-in landing page need a hub that starts its own USB, on an S2 or S3 (`hub.usb` is `'otg'`); other hubs list them in `unsupported`. A hub given a new name or landing page restarts to show it, and this resolves once it's back. Names and URLs are printable ASCII without `"` or `\`. Rejects with `err.code = 'too-long'` for a room over 32, a name over 60 or a URL over 200 characters, and a `TypeError` for a character they can't have. |
 | `loadDevices(records)` | `void` | Replaces the device list with records your page keeps, such as simulated strips (no event). Our own devices join by themselves when a hub connects. |
 | `devices` | `object[]` | A copy of every device record, live fields included. |
 | `device(name)` | `object \| undefined` | One record by name. |
@@ -282,7 +282,7 @@ Names and tags may use letters, digits, `.`, `_` and `-` ([MESSAGE_FORMAT.md](..
 
 ### The hub's identity
 
-The first step of setup: plug in the hub and name it after the room. Every hub, whatever its board, remembers its room, and gives it to each device it pairs, so another room's page can say whose a device is ([HUB.md](../docs/HUB.md#the-hubs-identity)). Later, with the hub's USB-OTG firmware, an S3 hub will also show up as "Scene Machine - Choshu North" in the browser's chooser, and plugging it in will bring up a notification that opens the room's page.
+The first step of setup: plug in the hub and name it after the room. Every hub, whatever its board, remembers its room, and gives it to each device it pairs, so another room's page can say whose a device is ([HUB.md](../docs/HUB.md#the-hubs-identity)). An S2 or S3 hub also shows up under the name the page gives it, "Scene Machine - Choshu North", in the browser's chooser, and with a landing page, plugging it in brings up a notification that opens the room's page. It restarts to take a new name, so the hub drops off USB for a second or two; `setHubIdentity()` waits until it's back.
 
 ```js
 // "Use this hub for this room" button.

@@ -87,9 +87,13 @@ BOARDS = {
 
 # What we publish: firmware name, sketch, boards, and the name the flash
 # page shows. A firmware with no title is only updated over the radio (a
-# KAUF bulb is flashed over Wi-Fi the first time; FLASHING.md).
+# KAUF bulb is flashed over Wi-Fi the first time; FLASHING.md). fqbn sets a
+# board's settings for one firmware: the hub runs an S3's USB-OTG port
+# itself, so it can name it after its room (docs/HUB.md, "Hub boards").
 RELEASES = [
     {'name': 'hub', 'sketch': 'Hub', 'boards': ['esp32c3', 'esp32s3'],
+     'fqbn': {'esp32s3': 'esp32:esp32:esp32s3:USBMode=default,'
+                         'CDCOnBoot=default'},
      'title': 'Scene Machine hub'},
     {'name': 'leds', 'sketch': 'Leds', 'boards': ['esp32c3', 'esp32s3'],
      'title': 'Scene Machine LEDs'},
@@ -160,12 +164,12 @@ def publish_bundles(site, version):
     print(f'  sdk/v{version}/  {", ".join(BUNDLES)}')
 
 
-def build(sketch, board):
+def build(sketch, board, fqbn):
     """Compiles a sketch for a board, and returns its build folder."""
     folder = os.path.join(BUILD, sketch, board)
     os.makedirs(folder, exist_ok=True)
     print(f'  building {sketch} for {board} ...', flush=True)
-    run(['arduino-cli', 'compile', '--fqbn', BOARDS[board]['fqbn'],
+    run(['arduino-cli', 'compile', '--fqbn', fqbn,
          '--library', LIBRARY, '--build-path', folder,
          os.path.join(LIBRARY, 'examples', sketch)])
     return folder
@@ -231,7 +235,8 @@ def publish_firmware(release, board, firmware, images, key):
     if os.path.exists(target):
         print(f'  {image} already published')
     else:
-        folder = build(release['sketch'], board)
+        fqbn = release.get('fqbn', {}).get(board, BOARDS[board]['fqbn'])
+        folder = build(release['sketch'], board, fqbn)
         source = os.path.join(folder, release['sketch'] + '.ino.bin')
         if gzipped:
             with open(source, 'rb') as f, open(target, 'wb') as out:

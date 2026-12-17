@@ -1,4 +1,4 @@
-/*! Scene Machine SDK 0.4.0 | MIT License | https://github.com/scenemachine/scenemachine-sdk */
+/*! Scene Machine SDK 0.4.1 | MIT License | https://github.com/scenemachine/scenemachine-sdk */
 /**
  * Hub.mjs: talking to the hub, the board on USB, in its own protocol.
  *
@@ -2986,6 +2986,11 @@ const HUB_CHUNK = 240;
 // their new versions show: time to restart, and start the radio.
 const AFTER_UPDATE_MS = 5000;
 
+// How long a hub given a new USB name has to drop off USB, and then to come
+// back under it (docs/HUB.md, "The hub's identity").
+const RENAME_GONE_MS = 3000;
+const RENAME_BACK_MS = 10000;
+
 class SceneMachine {
   #room;
   #hub;
@@ -3204,17 +3209,22 @@ class SceneMachine {
   /**
    * Names the hub after its room. The room is kept on the hub, and given
    * to every device paired through it; a new name is sent to the devices
-   * already paired here too (missed lists any that didn't answer). A USB
-   * name and landing page (name, url) need a USB-OTG hub, which isn't
-   * built yet (docs/HUB.md), so for now they come back in unsupported.
+   * already paired here too (missed lists any that didn't answer). The USB
+   * name and landing page (name, url) need a hub on an S2 or S3's USB-OTG
+   * port (its report says usb 'otg'); other hubs list them in unsupported.
+   * A hub given a new one restarts to show it, and this waits until it's
+   * back (docs/HUB.md, "The hub's identity").
    *
    * @example
-   * await sm.setHubIdentity({ room: 'choshu-north' });
+   * await sm.setHubIdentity({
+   *   room: 'choshu-north', name: 'Scene Machine - Choshu North',
+   * });
    *
    * @param {{room?: string, name?: string, url?: string}} identity
    * @returns {Promise<{hub: object, unsupported: string[],
    *   missed: string[]}>}
-   * @throws {TypeError} a room that isn't a name (letters, digits, . _ -)
+   * @throws {TypeError} a room that isn't a name (letters, digits, . _ -),
+   *   or a name or URL that isn't printable ASCII without " or \
    * @throws {RangeError} code 'too-long': a room over 32 characters, a
    *   name over 60 or a URL over 200
    */
@@ -3235,6 +3245,12 @@ class SceneMachine {
     if (room !== undefined && room !== '' && !/^[A-Za-z0-9._-]+$/.test(room)) {
       throw new TypeError('A room is letters, digits, ".", "_" and "-"');
     }
+    for (const [key, value] of Object.entries({ name, url })) {
+      if (value !== undefined && !/^[ !#-[\]-~]*$/.test(value)) {
+        throw new TypeError(`The hub's ${key} is printable ASCII, ` +
+          'without " or \\');
+      }
+    }
     const unsupported = [];
     let missed = [];
     if (room !== undefined) {
@@ -3244,16 +3260,36 @@ class SceneMachine {
         missed = await this.#room.renameRoom(room);
       }
     }
+    let renamed = false;
     for (const [key, value] of Object.entries({ name, url })) {
-      if (value === undefined) continue;
+      if (value === undefined || value === this.#hub.report?.[key]) continue;
       try {
         await this.#hub.command(`${key}=${value}`);
+        renamed = true;
       } catch (error) {
         if (error.hubError !== 'unsupported') throw error;
         unsupported.push(key);
       }
     }
+    if (renamed) await this.#restartUsb();
     return { hub: this.hub, unsupported, missed };
+  }
+
+  // Asks the hub to restart under its new USB name, and waits for it to go
+  // and come back. The browser's permission follows the hub's serial
+  // number, not its name, so it reconnects by itself.
+  async #restartUsb () {
+    const uptime = this.#hub.report?.uptime ?? Infinity;
+    await this.#hub.command('restart-usb');
+    const gone = this.#clock.now() + RENAME_GONE_MS;
+    while (this.connected && (this.#hub.report?.uptime ?? 0) >= uptime &&
+           this.#clock.now() < gone) {
+      await this.#clock.sleep(50);
+    }
+    const back = this.#clock.now() + RENAME_BACK_MS;
+    while (!this.connected && this.#clock.now() < back) {
+      await this.#clock.sleep(100);
+    }
   }
 
   /**
@@ -4820,6 +4856,6 @@ function toScreen (level) {
  * down twice, and `sh js/build.sh --check` fails if the two disagree.
  */
 
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 
 export { SceneMachine, SceneMachinePlugin, SimulatedLedsPlugin, VERSION };

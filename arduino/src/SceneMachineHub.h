@@ -50,7 +50,7 @@
 #include "SceneMachineUpdate.h"
 
 // The hub firmware's version, in its report.
-#define SM_HUB_FIRMWARE "0.4.0"
+#define SM_HUB_FIRMWARE "0.4.1"
 
 // The USB protocol's version, in its report. It changes only when an
 // older SDK couldn't talk to this hub.
@@ -72,6 +72,12 @@
 
 // The radio channel, until setup picks one (ROADMAP.md, milestone 12).
 #define SM_HUB_CHANNEL 1
+
+// The hub's USB name until the page gives it one, and the longest name and
+// landing page it keeps (docs/HUB.md, "The hub's identity").
+#define SM_HUB_DEFAULT_NAME "Scene Machine hub"
+#define SM_HUB_NAME_MAX 60
+#define SM_HUB_URL_MAX 200
 
 
 /**
@@ -127,6 +133,9 @@ class SceneMachineHub {
   void watchUsb();
   void report(const char *id);
   void setRoom(const char *id, const char *room, size_t len);
+  void setIdentity(const char *id, const char *key, char *into, size_t size,
+                   const char *text, size_t len);
+  void startUsb();
   void answerError(const char *id, const char *error);
   void writeLine(const char *text, size_t len);
 
@@ -135,6 +144,8 @@ class SceneMachineHub {
   SceneMachineUpdate update_;     // the hub's own, over USB
   uint32_t restartAt_ = 0;
   char room_[33] = "";            // the room it belongs to, or ""
+  char name_[SM_HUB_NAME_MAX + 1] = "";   // its USB name, or "" for ours
+  char url_[SM_HUB_URL_MAX + 1] = "";     // its landing page, or ""
 
   // Signing (docs/SECURITY.md): the room key, the hub's own counter, and
   // the last counter heard from each device.

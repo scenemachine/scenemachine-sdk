@@ -29,9 +29,14 @@ const int LED_PIN = 4;
 const int PIXELS = 3;
 const long POWER_LIMIT = 1000;   // milliamps; 0 for no limit
 
+// What it shows from power-up until the room sends a look: a dim warm
+// glow, so a strip just wired up shows it works with no hub, and a room's
+// lights come back on, low, after a power cut.
+const char* START_LOOK = "effect=solid&color=ff9040&brightness=40";
+
 // The firmware's name and version: updates take only images named "leds",
 // for this chip.
-const char* FIRMWARE = "0.4.0";
+const char* FIRMWARE = "0.4.1";
 
 SceneMachineDevice me;         // this board, as the room sees it
 SceneMachineLeds leds;         // its strip
@@ -46,6 +51,10 @@ void setup() {
   leds.setPowerLimit(POWER_LIMIT);
   leds.begin(me);              // the page can change all of these
   me.begin();                  // start listening, and print this board's MAC
+
+  SceneMachineMessage look;    // glow until the room says otherwise
+  look.read(START_LOOK, strlen(START_LOOK));
+  leds.setState(look);
 }
 
 

@@ -390,3 +390,91 @@ test('SceneMachine: hub-changed tells the page, problem and all',
       else delete globalThis.navigator;
     }
   });
+
+
+/**
+ * A SceneMachine on a pretend navigator.serial with one hub plugged in,
+ * connected. The real clock runs it, so waits are short and real.
+ *
+ * @param {object} board from makeHub()
+ * @returns {Promise<object>} { sm, serial, port, done } (call done())
+ */
+async function connectedSm (board) {
+  const serial = new FakeSerial();
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { serial }, configurable: true, writable: true,
+  });
+  const port = serial.plug(board, { permitted: true });
+  const sm = new SceneMachine({ refreshMs: 0 });
+  for (let i = 0; i < 40 && !sm.connected; i++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  const done = async () => {
+    await sm.disconnect();
+    if (had) Object.defineProperty(globalThis, 'navigator', had);
+    else delete globalThis.navigator;
+  };
+  return { sm, serial, port, done };
+}
+
+test('SceneMachine: an OTG hub takes its USB name, restarts, and comes back',
+  async assert => {
+    const board = makeHub({ chip: 'esp32s3', usb: 'otg' });
+    const { sm, serial, port, done } = await connectedSm(board);
+    try {
+      assert.equal(sm.connected, true);
+      // The real hub drops off USB a moment after it answers, and comes
+      // back a second or so later.
+      board.onRestartUsb = () => setTimeout(() => {
+        serial.unplug(port);
+        board.uptime = 50;
+        setTimeout(() => serial.plug(board, { permitted: true }), 50);
+      }, 20);
+      const result = await sm.setHubIdentity({
+        room: 'choshu-north', name: 'Scene Machine - Choshu North',
+      });
+      assert.deepEqual(result.unsupported, []);
+      assert.equal(board.usbRestarts, 1, 'restarted once');
+      assert.equal(sm.connected, true, 'back');
+      assert.equal(sm.hub.name, 'Scene Machine - Choshu North');
+      assert.equal(sm.hub.room, 'choshu-north');
+      await sm.setHubIdentity({
+        room: 'choshu-north', name: 'Scene Machine - Choshu North',
+      });
+      assert.equal(board.usbRestarts, 1, 'the same name: no restart');
+    } finally {
+      await done();
+    }
+  });
+
+test('SceneMachine: a hub whose USB name is fixed says so, and keeps its room',
+  async assert => {
+    const board = makeHub({ chip: 'esp32c3', usb: 'jtag' });
+    const { sm, done } = await connectedSm(board);
+    try {
+      const result = await sm.setHubIdentity({
+        room: 'basement', name: 'Scene Machine - Basement',
+        url: 'https://example.com/',
+      });
+      assert.deepEqual(result.unsupported, ['name', 'url']);
+      assert.equal(board.usbRestarts, 0);
+      assert.equal(sm.hub.room, 'basement');
+    } finally {
+      await done();
+    }
+  });
+
+test('SceneMachine: a USB name is printable ASCII, without " or \\',
+  async assert => {
+    const board = makeHub({ usb: 'otg' });
+    const { sm, done } = await connectedSm(board);
+    try {
+      for (const name of ['Café', 'Say "hi"', 'back\\slash', 'tab\there']) {
+        await assert.rejects(sm.setHubIdentity({ name }), TypeError, name);
+      }
+      assert.equal(board.usbRestarts, 0);
+    } finally {
+      await done();
+    }
+  });

@@ -287,8 +287,25 @@ export function makeHub (options = {}) {
         say(json + '\n');
       }
     };
+    const set = /^(room|name|url)=(.*)$/.exec(rest);
     if (pipe === 'hub' && rest === 'status') {
       answer(hub.report());
+    } else if (pipe === 'hub' && set) {
+      // name and url only on a hub that starts its own USB (docs/HUB.md)
+      if (set[1] !== 'room' && hub.usb !== 'otg') {
+        answer({ ev: 'error', error: 'unsupported' });
+      } else {
+        hub[set[1]] = set[2];
+        answer(hub.report());
+      }
+    } else if (pipe === 'hub' && rest === 'restart-usb') {
+      if (hub.usb !== 'otg') {
+        answer({ ev: 'error', error: 'unsupported' });
+      } else {
+        answer(hub.report());
+        hub.usbRestarts++;
+        hub.onRestartUsb();
+      }
     } else if (pipe === 'espnow') {
       const [address, ...words] = rest.split(' ');
       hub.sent.push({ to: address, message: words.join(' ') });
@@ -303,6 +320,13 @@ export function makeHub (options = {}) {
     chip: 'esp32c3',
     usb: 'jtag',
     mac: '02:00:00:00:00:AA',
+    room: '',
+    name: '',
+    url: '',
+    // How many times it was asked to restart its USB, and what a test does
+    // then (unplug and replug its port, say).
+    usbRestarts: 0,
+    onRestartUsb () {},
     uptime: 60000,
     acks: [],
     mute: false,
@@ -313,7 +337,8 @@ export function makeHub (options = {}) {
       return {
         ev: 'hub', kind: 'hub', protocol: 1, firmware: '0.1.0',
         chip: hub.chip, usb: hub.usb, mac: hub.mac, channel: 1,
-        queue: hub.queue, radio: true, dropped: 0, uptime: hub.uptime,
+        queue: hub.queue, room: hub.room, name: hub.name, url: hub.url,
+        radio: true, dropped: 0, uptime: hub.uptime,
       };
     },
     radio (from, message, rssi = -60) {

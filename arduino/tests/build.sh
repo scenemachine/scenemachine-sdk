@@ -28,9 +28,12 @@ library=$(dirname "$here")
 out=${TMPDIR:-/tmp}/scenemachine-build
 
 # One board per family (docs/HUB.md, "Hub boards"), with the USB settings
-# each needs, each after its short name.
+# each needs, each after its short name. s3otg is the S3 as the published
+# hub runs it: its USB-OTG port, started by the sketch (XIAO's menu calls
+# CDC On Boot "Disabled" cdc).
 boards="
 s3=esp32:esp32:XIAO_ESP32S3:USBMode=hwcdc
+s3otg=esp32:esp32:XIAO_ESP32S3:USBMode=default,CDCOnBoot=cdc
 c3=esp32:esp32:esp32c3:CDCOnBoot=cdc
 c6=esp32:esp32:XIAO_ESP32C6
 esp32=esp32:esp32:esp32
@@ -63,7 +66,7 @@ for word in "$@"; do
   done
   if [ $found = 0 ]; then
     echo "No sketch or board called $word. Sketches:$sketches;" \
-      "boards: s3 c3 c6 esp32 esp8266"
+      "boards: s3 s3otg c3 c6 esp32 esp8266"
     exit 1
   fi
 done
@@ -84,7 +87,7 @@ build_board() {
     fi
     sketch="$library/examples/$name/"
     [ -d "$sketch" ] || sketch="$library/tests/$name/"
-    dir="$out/$name/$(echo "$fqbn" | tr ':=' '__')"
+    dir="$out/$name/$(echo "$fqbn" | tr ':=,' '___')"
     mkdir -p "$dir"
     if arduino-cli compile --fqbn "$fqbn" --library "$library" \
         --warnings all --build-path "$dir" "$sketch" > "$dir.log" 2>&1; then
@@ -92,7 +95,7 @@ build_board() {
     else
       echo "FAIL  $name  $fqbn  (see $dir.log)"
     fi
-  done > "$out/$(echo "$fqbn" | tr ':=' '__').result"
+  done > "$out/$(echo "$fqbn" | tr ':=,' '___').result"
 }
 
 mkdir -p "$out"
@@ -103,7 +106,7 @@ wait
 
 failed=0
 for board in $want_boards; do
-  result="$out/$(echo "${board#*=}" | tr ':=' '__').result"
+  result="$out/$(echo "${board#*=}" | tr ':=,' '___').result"
   cat "$result"
   grep -q '^FAIL' "$result" && failed=1
 done

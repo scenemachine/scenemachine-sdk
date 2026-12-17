@@ -31,7 +31,7 @@ const int PIXELS = 3;
 
 // This sketch's name and version. With a name, the setup page can update
 // it over the radio, with images built from this sketch (SceneMachineUpdate.h).
-const char* FIRMWARE = "0.4.0";
+const char* FIRMWARE = "0.4.1";
 
 SceneMachineDevice me;         // this board, as the room sees it
 SceneMachineLeds leds;         // its strip

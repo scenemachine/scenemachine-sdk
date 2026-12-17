@@ -69,7 +69,7 @@
 #include "SceneMachineUpdate.h"
 
 // The library's version, in a device's answer to `who`.
-#define SM_LIBRARY_VERSION "0.4.0"
+#define SM_LIBRARY_VERSION "0.4.1"
 
 // The longest name, type, room or list of tags a device stores.
 #define SM_MAX_NAME 32

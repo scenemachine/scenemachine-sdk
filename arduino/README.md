@@ -264,7 +264,7 @@ In the Arduino IDE, open File → Examples → SceneMachine → Hub, pick your b
 
 | Board | Settings |
 |---|---|
-| ESP32-S3 (XIAO S3) | USB Mode: Hardware CDC and JTAG |
+| ESP32-S3 (XIAO S3) | USB Mode: USB-OTG (TinyUSB), USB CDC On Boot: Disabled. The hub then starts USB itself, under the name the page gives it ([HUB.md](../docs/HUB.md#the-hubs-identity)); to flash it again, hold BOOT while plugging it in. (USB Mode: Hardware CDC and JTAG works too, under the chip's own name.) |
 | ESP32-S3 DevKitC ("ESP32S3 Dev Module"), on its port marked USB | USB CDC On Boot: Enabled |
 | ESP32-C3 | USB CDC On Boot: Enabled |
 | ESP32-C6 (XIAO C6), the original ESP32 | the defaults |
