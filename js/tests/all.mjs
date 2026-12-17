@@ -17,6 +17,7 @@ import './plugin.test.mjs';
 import './hub.test.mjs';
 import './usb.test.mjs';
 import './effects.test.mjs';
+import './lighteffects.test.mjs';
 import './names.test.mjs';
 import './setup.test.mjs';
 import './update.test.mjs';

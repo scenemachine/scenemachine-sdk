@@ -244,6 +244,29 @@ new SceneMachine({
 | `on(event, fn)` / `off(event, fn)` | `void` | Listen and stop listening. |
 | `sleep(ms)` | `Promise<void>` | Waits `ms` milliseconds: for timing steps in an animation. The same clock the SDK uses inside, so tests can run it instantly. |
 
+### Effects as data
+
+For a page that lets people pick an effect and its settings, the SDK describes every LED effect ([EFFECTS.md](../docs/EFFECTS.md#the-list-as-data)):
+
+```js
+import { LIGHT_EFFECTS, LIGHT_KEYS } from './js/index.mjs';
+
+LIGHT_EFFECTS.map(e => e.label);   // ['Solid', 'Stripes', 'Throb', 'Flame', 'Lightning', 'Strobe', 'Sparkle', 'Off']
+LIGHT_EFFECTS.find(e => e.name === 'strobe').keys;
+// [{ key: 'color', kind: 'color', label: 'Color', default: '#ffffff' },
+//  { key: 'accent', kind: 'color', label: 'Background', default: '#000000' },
+//  { key: 'rate', kind: 'number', label: 'Rate', min: 0, max: 1, step: 0.001, default: 0.25, warnAbove: 0.3 },
+//  { key: 'duty', kind: 'number', label: 'Flash length', min: 0, max: 1, step: 0.001, default: 0.1 }]
+LIGHT_KEYS;   // brightness and fade, which every effect takes
+```
+
+- **Kinds:** `color` (`'#rrggbb'` or a white like `'2700K'`), `colors` (a list, up to `max`), `number` (`min` to `max` in `step`s, with a `unit` if it has one) and `positions` (points along a strip, up to `max`).
+- **Defaults are what a device does without the key.** A key with no `default` is the device's own choice: lightning's `burst` is random. So a form can leave a key out until someone changes it.
+- **`warnAbove`** marks where a setting gets unsafe for some people: a strobe above 0.3 flashes more than 3 times a second.
+- **Labels** are English defaults; show your own if you like.
+- The lists are frozen. Copy before changing.
+- **`kelvinToRgb(kelvin)`** gives the red, green and blue an RGB strip mixes for a white (`kelvinToRgb(2700)` is `{ r: 255, g: 166, b: 86 }`), for showing a white on the page as a strip shows it.
+
 ### Events
 
 | Event | Payload | When |
@@ -598,7 +621,8 @@ Built so far are marked ✓; the rest is planned.
 ```
 js/
   README.md                 this guide
-✓ index.mjs                 the one entry point: SceneMachine and the plugins; colors later
+✓ index.mjs                 the one entry point: SceneMachine, the plugins and the effects as data; colors later
+✓ lighteffects.mjs          LIGHT_EFFECTS and LIGHT_KEYS: every LED effect's keys, as data for a form
   colors.mjs                a starter set of named colors (plain objects)
 ✓ SceneMachine.mjs          the one public class, a thin front for internal/Room.mjs
 ✓ Emitter.mjs               on() / off()
@@ -629,6 +653,7 @@ js/
   ✓ all.mjs                 the list of test files
   ✓ message.test.mjs        the shared vectors, round trips and fuzzing
   ✓ effects.test.mjs        the shared frames, the math, the simulator
+  ✓ lighteffects.test.mjs   the effects as data, held to the simulator
   ✓ fuzz.mjs                seeded random values
   ✓ core.test.mjs           the emitter, sequence numbers, the registry and filters
   ✓ room.test.mjs           set(), the refresh, the public class

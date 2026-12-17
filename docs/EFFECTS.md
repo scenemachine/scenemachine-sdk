@@ -70,7 +70,7 @@ The whole device breathes: `color` dims and brightens again, with a little of `a
 |---|---|---|
 | `color` | the color at its brightest | `#ff4500`, orange-red |
 | `speed` | how fast it breathes | 0.11, slow |
-| `depth` | how far it dims: 0 barely moves, 1 dips to black | 0.31 |
+| `depth` | how far it dims: 0 barely moves, 1 dips to black | 0.314 |
 
 ```js
 { effect: 'throb', color: '#ff3300' }                                       // a candle breathing
@@ -88,7 +88,7 @@ Moving, organic noise between `accent` (cool) and `color` (hot), with the hottes
 | `color`, `accent` | the hot and the cool end | `#ff7814` and `#0a0000` |
 | `speed` | how fast it rolls | 0.1 |
 | `scale` | the size of the flames: 0 one big glow, 1 small, busy flickers | 0.25 |
-| `intensity` | how hot it burns at the top | 0.86 |
+| `intensity` | how hot it burns at the top | 0.862 |
 
 ```js
 { effect: 'flame' }                                                         // fire
@@ -158,7 +158,11 @@ What the built effects do, on a device and in the simulator alike:
 
 ## Adding an effect
 
-The list is meant to stay short, so a new effect should be something no sequence of these can do. When one is worth it, it's one file in each language: [`arduino/src/effects/`](../arduino/src/effects/) for devices and its twin in [`js/effects/`](../js/effects/) for the simulator, each two functions, one reading its settings and one drawing a pixel. The steps are at the top of [`SceneMachineEffects.cpp`](../arduino/src/SceneMachineEffects.cpp), beside the list. Then it gets a section here, with its keys and defaults, and a line in [On a single light](#on-a-single-light).
+The list is meant to stay short, so a new effect should be something no sequence of these can do. When one is worth it, it's one file in each language: [`arduino/src/effects/`](../arduino/src/effects/) for devices and its twin in [`js/effects/`](../js/effects/) for the simulator, each two functions, one reading its settings and one drawing a pixel. The steps are at the top of [`SceneMachineEffects.cpp`](../arduino/src/SceneMachineEffects.cpp), beside the list. Then it gets a section here, with its keys and defaults, a line in [On a single light](#on-a-single-light), and an entry in [`js/lighteffects.mjs`](../js/lighteffects.mjs), the same keys as data, which a test holds to the simulator.
+
+## The list as data
+
+`LIGHT_EFFECTS`, exported from the SDK, is this page's list as data, for a page that builds a form: each effect's name and label, and each key's kind (`color`, `colors`, `number` or `positions`), label, default and range, with `warnAbove` on strobe's `rate`. `LIGHT_KEYS` holds the keys every effect takes, `brightness` and `fade`. The labels are English defaults a page may replace. A test draws each effect with every default given in full and with it left out, and they must match, so the data can't drift from what a device does ([js/README.md](../js/README.md#effects-as-data)).
 
 ## On a single light
 
