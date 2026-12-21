@@ -46,3 +46,15 @@ class SceneMachineStore {
 };
 
 #endif
+
+/**
+ * Asks to be told just before the device writes to flash, as
+ * SceneMachineLeds does: while the chip writes, code in flash pauses, and
+ * that includes what keeps a strip's frame going out, so a frame on its
+ * way would arrive garbled. Up to SM_FLASH_LISTENERS of them.
+ */
+#define SM_FLASH_LISTENERS 4
+void sceneMachineOnFlash(void (*listener)(void *), void *context);
+
+/** Tells each listener a flash write is coming, and returns once they're done. */
+void sceneMachineBeforeFlash();

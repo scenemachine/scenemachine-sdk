@@ -17,6 +17,8 @@
 
 #include <driver/gpio.h>
 
+#include "SceneMachineStore.h"
+
 // The RMT's clock, 10 MHz: each tick is a tenth of a microsecond.
 static const uint32_t TICKS_PER_SECOND = 10000000;
 
@@ -50,6 +52,20 @@ void SceneMachineLeds::begin(SceneMachineDevice &me) {
     me.addSetting("window", window);
   }
   settingsVersion_ = me.settingsVersion() - 1;   // read them at the start
+  sceneMachineOnFlash(beforeFlash, this);
+}
+
+
+/**
+ * Lets a frame on its way finish before the device writes to flash: while
+ * the chip writes, the interrupt that refills the RMT can't run, and the
+ * strip would take the gap for the frame's end and show a garbled one (an
+ * update writes many times a second, so the strip flickered all through
+ * it). A long strip's frame takes a few milliseconds.
+ */
+void SceneMachineLeds::beforeFlash(void *self) {
+  SceneMachineLeds *leds = (SceneMachineLeds *)self;
+  if (leds->channel_) rmt_tx_wait_all_done(leds->channel_, 100);
 }
 
 
@@ -106,21 +122,15 @@ bool SceneMachineLeds::validPin(long pin) {
 
 /**
  * A strip keeps showing what it was last sent, so when it's made shorter,
- * the pixels past its new end are sent black first, once, or they'd stay
- * lit (as they would while counting a strip's length down).
+ * the pixels past its new end have to be sent black, or they'd stay lit
+ * (as they would while counting a strip's length down). shown_ remembers
+ * how far the frames sent reached, and the next frame goes that far, black
+ * past the new end. It's kept through any number of changes before that
+ * frame: several quick ones used to leave the tail of an earlier length lit.
  */
 void SceneMachineLeds::setPixels(uint16_t count) {
-  if (started_ && count < count_) {
-    rmt_tx_wait_all_done(channel_, 100);
-    memset(pixels_, 0, count_ * 3);
-    rmt_transmit_config_t once = {};
-    if (rmt_transmit(channel_, encoder_, pixels_, count_ * 3, &once) ==
-        ESP_OK) {
-      sending_ = true;
-    }
-  }
   count_ = count;
-  stop();                         // waits for the black frame to go out
+  stop();
 }
 
 
@@ -183,7 +193,8 @@ bool SceneMachineLeds::sent(rmt_channel_handle_t channel,
  * @returns false if the chip refused, with a note on Serial
  */
 bool SceneMachineLeds::start() {
-  pixels_ = (uint8_t *)calloc(count_, 3);
+  // Black past count_, as far as the strip may still be lit; never written.
+  pixels_ = (uint8_t *)calloc(frameLength(), 3);
 
   rmt_tx_channel_config_t channel = {};
   channel.gpio_num = (gpio_num_t)pin_;
@@ -274,7 +285,7 @@ void SceneMachineLeds::holdToPowerLimit(uint32_t red, uint32_t green,
 
 void SceneMachineLeds::draw() {
   if (me_ && me_->settingsVersion() != settingsVersion_) readSettings();
-  if (pin_ < 0 || count_ == 0 || failed_) return;
+  if (pin_ < 0 || frameLength() == 0 || failed_) return;
   if (!started_ && !start()) return;
 
   // A frame when one is due, or at once after a new state. A strip too
@@ -328,8 +339,11 @@ void SceneMachineLeds::draw() {
 
   rmt_transmit_config_t once = {};
   sending_ = true;
-  if (rmt_transmit(channel_, encoder_, pixels_, count_ * 3, &once) != ESP_OK) {
+  if (rmt_transmit(channel_, encoder_, pixels_, frameLength() * 3, &once) !=
+      ESP_OK) {
     sending_ = false;
+  } else {
+    shown_ = count_;
   }
   showMicros_ = micros() - began;
 }

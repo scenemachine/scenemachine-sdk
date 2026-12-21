@@ -174,6 +174,11 @@ class SceneMachineLeds {
   uint32_t settingsVersion_ = 0;  // me_'s, when last read
   int pin_ = -1;
   uint16_t count_ = 0;
+  uint16_t shown_ = 0;            // how far the frames sent have lit
+
+  // A frame's length: the strip, or further while there's a tail to clear.
+  uint16_t frameLength() const { return count_ > shown_ ? count_ : shown_; }
+  static void beforeFlash(void *self);
   char layout_[4] = "grb";
   uint8_t order_[3] = {1, 0, 2};  // where red, green and blue go: GRB
   bool reversed_ = false;

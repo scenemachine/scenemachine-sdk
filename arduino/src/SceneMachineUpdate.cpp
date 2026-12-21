@@ -6,6 +6,7 @@
 #if defined(ESP32) || defined(ESP8266)
 
 #include "SceneMachineUpdate.h"
+#include "SceneMachineStore.h"
 
 #include "SceneMachineSign.h"
 
@@ -219,6 +220,7 @@ const char *SceneMachineUpdate::sign(const char *signature, size_t len) {
     started_ = false;
     return "sig";
   }
+  sceneMachineBeforeFlash();
   if (!Update.begin(size_)) {
     started_ = false;
 #if defined(ESP32)
@@ -256,6 +258,9 @@ int SceneMachineUpdate::take(uint32_t offset, const uint8_t *data,
       return -1;
     }
   }
+  // Each write waits for a strip's frame to finish (sceneMachineOnFlash),
+  // or the strip would flicker all through an update.
+  sceneMachineBeforeFlash();
   if (Update.write((uint8_t *)data, len) != len) {
     cancel();
     why_ = "flash";
@@ -268,6 +273,7 @@ int SceneMachineUpdate::take(uint32_t offset, const uint8_t *data,
 
 const char *SceneMachineUpdate::finish() {
   if (!done()) return "flash";
+  sceneMachineBeforeFlash();
   bool ok = Update.end();
   active_ = false;
   return ok ? nullptr : "flash";

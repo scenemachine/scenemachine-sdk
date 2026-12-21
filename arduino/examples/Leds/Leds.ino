@@ -37,7 +37,7 @@ const char* START_LOOK = "effect=solid&color=ff9040&brightness=40";
 
 // The firmware's name and version: updates take only images named "leds",
 // for this chip.
-const char* FIRMWARE = "0.4.2";
+const char* FIRMWARE = "0.4.3";
 
 SceneMachineDevice me;         // this board, as the room sees it
 SceneMachineLeds leds;         // its strip

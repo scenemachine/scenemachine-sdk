@@ -5,6 +5,25 @@
 
 #include "SceneMachineStore.h"
 
+static void (*flashListeners[SM_FLASH_LISTENERS])(void *) = {};
+static void *flashContexts[SM_FLASH_LISTENERS] = {};
+static uint8_t flashListenerCount = 0;
+
+
+void sceneMachineOnFlash(void (*listener)(void *), void *context) {
+  if (flashListenerCount >= SM_FLASH_LISTENERS) return;
+  flashListeners[flashListenerCount] = listener;
+  flashContexts[flashListenerCount] = context;
+  flashListenerCount++;
+}
+
+
+void sceneMachineBeforeFlash() {
+  for (uint8_t i = 0; i < flashListenerCount; i++) {
+    flashListeners[i](flashContexts[i]);
+  }
+}
+
 #if defined(ESP8266)
 
 #include <LittleFS.h>

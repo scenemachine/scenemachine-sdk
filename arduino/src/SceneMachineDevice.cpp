@@ -303,6 +303,7 @@ void SceneMachineDevice::keepSettings() {
                   s.key, s.value);
   }
   SceneMachineStore flash;
+  sceneMachineBeforeFlash();
   flash.begin(SM_FLASH_NAMESPACE, false);
   flash.putString("cfg", kept_);
   flash.end();
@@ -326,6 +327,7 @@ void SceneMachineDevice::forget() {
     changeSetting(s, s.fallback, strlen(s.fallback));
   }
   SceneMachineStore flash;
+  sceneMachineBeforeFlash();
   flash.begin(SM_FLASH_NAMESPACE, false);
   for (const char *key : {"hub", "room", "cfg", "key", "hctr"}) {
     flash.remove(key);
@@ -344,6 +346,7 @@ uint64_t SceneMachineDevice::nextCtr() {
   if (ctrNext_ >= ctrHigh_) {
     ctrHigh_ = ctrNext_ + SM_CTR_AHEAD;
     SceneMachineStore flash;
+    sceneMachineBeforeFlash();
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putULong64("ctrhi", ctrHigh_);
     flash.end();
@@ -363,6 +366,7 @@ bool SceneMachineDevice::freshFromHub(const SceneMachineSigned &parts,
   lastHubCtr_ = parts.ctr;
   if (keep) {
     SceneMachineStore flash;
+    sceneMachineBeforeFlash();
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putULong64("hctr", lastHubCtr_);
     flash.end();
@@ -389,6 +393,7 @@ bool SceneMachineDevice::begin() {
   // What the page kept here: pairing, and settings. A pairing with no
   // room key is from before signed messages, and doesn't count.
   SceneMachineStore flash;
+  sceneMachineBeforeFlash();
   flash.begin(SM_FLASH_NAMESPACE, false);
   bool hasHub = flash.getBytes("hub", pairedHub_, 6) == 6;
   paired_ = hasHub && flash.getBytes("key", key_, SM_KEY_SIZE) == SM_KEY_SIZE;
@@ -412,6 +417,7 @@ bool SceneMachineDevice::begin() {
     Serial.println("# Switched on and off 5 times: forgetting the room");
     justReset_ = true;
     forget();
+    sceneMachineBeforeFlash();
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putUChar("boots", 0);
     flash.end();
@@ -459,6 +465,7 @@ void SceneMachineDevice::work() {
   if (!bootsCleared_ && millis() > SM_RESET_WINDOW_MS) {
     bootsCleared_ = true;
     SceneMachineStore flash;
+    sceneMachineBeforeFlash();
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putUChar("boots", 0);
     flash.end();
@@ -627,6 +634,7 @@ void SceneMachineDevice::takeCommand(const char *text,
     }
     copyText(room_, room.text(), room.length());
     SceneMachineStore flash;
+    sceneMachineBeforeFlash();
     flash.begin(SM_FLASH_NAMESPACE, false);
     flash.putString("room", room_);
     flash.end();
@@ -712,6 +720,7 @@ void SceneMachineDevice::takePairing(const char *text,
   anySeq_ = false;                // this hub's numbers start fresh
   lastHubCtr_ = parts.ctr;
   SceneMachineStore flash;
+  sceneMachineBeforeFlash();
   flash.begin(SM_FLASH_NAMESPACE, false);
   flash.putBytes("hub", pairedHub_, 6);
   flash.putBytes("key", key_, SM_KEY_SIZE);

@@ -1,4 +1,4 @@
-/*! Scene Machine SDK 0.5.1 | MIT License | https://github.com/scenemachine/scenemachine-sdk */
+/*! Scene Machine SDK 0.5.2 | MIT License | https://github.com/scenemachine/scenemachine-sdk */
 /**
  * Hub.mjs: talking to the hub, the board on USB, in its own protocol.
  *
@@ -4956,6 +4956,6 @@ function deepFreeze (value) {
  * down twice, and `sh js/build.sh --check` fails if the two disagree.
  */
 
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 
 export { LIGHT_EFFECTS, LIGHT_KEYS, SceneMachine, SceneMachinePlugin, SimulatedLedsPlugin, VERSION, kelvinToRgb };
