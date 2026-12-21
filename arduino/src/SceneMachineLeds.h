@@ -19,6 +19,9 @@
  * become settings the room setup page can change, so a strip installed in
  * a ceiling can be measured and set up from the page, with no rebuild:
  *
+ *   pin       the GPIO its data wire is on             10
+ *             (only pins that are safe on this chip:
+ *             SceneMachineLeds::validPin)
  *   pixels    how many it has                         371
  *   order     the order it takes its colors in        grb
  *   power     the most it may draw, in mA; 0 no limit  12000
@@ -88,6 +91,14 @@ class SceneMachineLeds {
 
   // The pin the strip's data wire is on.
   void setPin(int pin);
+
+  /**
+   * Whether the page may move a strip to this pin on this chip: a GPIO
+   * that can drive a strip and isn't the flash's, USB's, a strapping pin,
+   * the boot button or the boot log's. The sketch's own pin isn't held to
+   * it.
+   */
+  static bool validPin(long pin);
 
   // How many pixels the strip has.
   void setPixels(uint16_t count);

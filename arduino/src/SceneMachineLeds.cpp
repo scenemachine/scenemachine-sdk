@@ -15,6 +15,8 @@
 
 #include "SceneMachineLeds.h"
 
+#include <driver/gpio.h>
+
 // The RMT's clock, 10 MHz: each tick is a tenth of a microsecond.
 static const uint32_t TICKS_PER_SECOND = 10000000;
 
@@ -35,6 +37,7 @@ static const uint32_t DARK_MA = 1;
 
 void SceneMachineLeds::begin(SceneMachineDevice &me) {
   me_ = &me;
+  me.addSetting("pin", (long)pin_);
   me.addSetting("pixels", (long)count_);
   me.addSetting("order", layout_);
   me.addSetting("power", (long)powerLimit_);
@@ -57,6 +60,8 @@ void SceneMachineLeds::begin(SceneMachineDevice &me) {
  */
 void SceneMachineLeds::readSettings() {
   settingsVersion_ = me_->settingsVersion();
+  long pin = me_->setting("pin").toInt();
+  if (pin != pin_ && validPin(pin)) setPin(pin);
   long pixels = me_->setting("pixels").toInt();
   if (pixels > 0 && pixels <= SM_MAX_PIXELS && pixels != count_) {
     setPixels(pixels);
@@ -80,6 +85,22 @@ void SceneMachineLeds::readSettings() {
 void SceneMachineLeds::setPin(int pin) {
   pin_ = pin;
   stop();
+}
+
+
+bool SceneMachineLeds::validPin(long pin) {
+#if CONFIG_IDF_TARGET_ESP32C3
+  // Not 9 (the boot button), 11 to 17 (the flash), 18 and 19 (USB), or 20
+  // and 21 (UART0, whose boot log would flicker the strip).
+  return (pin >= 0 && pin <= 8) || pin == 10;
+#elif CONFIG_IDF_TARGET_ESP32S3
+  // Not 0, 3, 45 or 46 (strapping), 19 and 20 (USB), or 26 to 37 (the
+  // flash, and PSRAM on boards that have it).
+  return pin == 1 || pin == 2 || (pin >= 4 && pin <= 18) || pin == 21 ||
+         (pin >= 38 && pin <= 44) || pin == 47 || pin == 48;
+#else
+  return pin >= 0 && GPIO_IS_VALID_OUTPUT_GPIO(pin);
+#endif
 }
 
 

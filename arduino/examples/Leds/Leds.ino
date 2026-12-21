@@ -7,7 +7,8 @@
  * from a web page with no Arduino IDE, and updated over the radio after.
  * To learn how a strip works, start with HelloLeds, which this grew from.
  *
- * Wiring: a WS2812 strip (NeoPixels) with its data wire on GPIO 4, and its
+ * Wiring: a WS2812 strip (NeoPixels) with its data wire on GPIO 4 (the
+ * default: the room setup page can move it to another pin), and its
  * 5V and GND to the board's (or to its own supply, for a long strip, with
  * the grounds joined).
  *
@@ -36,7 +37,7 @@ const char* START_LOOK = "effect=solid&color=ff9040&brightness=40";
 
 // The firmware's name and version: updates take only images named "leds",
 // for this chip.
-const char* FIRMWARE = "0.4.1";
+const char* FIRMWARE = "0.4.2";
 
 SceneMachineDevice me;         // this board, as the room sees it
 SceneMachineLeds leds;         // its strip
