@@ -377,7 +377,7 @@ bool SceneMachineDevice::freshFromHub(const SceneMachineSigned &parts,
 
 bool SceneMachineDevice::begin() {
   Serial.begin(115200);
-  radioOk_ = radio_.begin(SM_HUB_CHANNEL);
+  radioOk_ = radio_.begin(SM_HUB_CHANNEL, false, externalAntenna_);
   nextEs_ = sceneMachineRandom() % 1000000000;   // a fresh start each boot
 
   uint8_t mac[6];

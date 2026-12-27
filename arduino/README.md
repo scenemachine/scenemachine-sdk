@@ -30,7 +30,7 @@ What worked in our tests ([ARCHITECTURE.md, "What we measured"](../docs/ARCHITEC
 - TX power 20 dBm, Wi-Fi power save off.
 - The hub sends at 1 Mbps (802.11b) for range; devices use the default rate.
 - Received packets go into a locked ring buffer from the radio callback, never a single slot.
-- On a XIAO ESP32-C6, the antenna is picked in firmware: GPIO3 LOW powers the RF switch, then GPIO14 selects the on-board or external antenna.
+- On a XIAO ESP32-C6, the antenna is picked in firmware: GPIO3 LOW powers the RF switch, then GPIO14 selects the on-board or external antenna; a device sketch asks for the socket with `me.setExternalAntenna(true)` before `me.begin()`.
 
 ## Boards
 

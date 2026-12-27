@@ -164,6 +164,13 @@ class SceneMachineDevice {
   void setPublisherKey(const uint8_t *key) { update_.setPublisherKey(key); }
 
   /**
+   * On a XIAO ESP32-C6, use the antenna socket instead of the antenna on
+   * the board (SceneMachineRadio::begin()). Call it before begin(); other
+   * boards ignore it.
+   */
+  void setExternalAntenna(bool external) { externalAntenna_ = external; }
+
+  /**
    * How far an update over the radio has got, 0 to 1, or -1 if none is
    * under way. SceneMachineLeds and SceneMachineLight show it by
    * themselves: dark blue rising to bright cyan.
@@ -385,6 +392,7 @@ class SceneMachineDevice {
 
   SceneMachineRadio radio_;
   bool radioOk_ = false;
+  bool externalAntenna_ = false;
   bool hubKnown_ = false;
   uint8_t hub_[6];                // where states come from, once heard
 
